@@ -56,6 +56,27 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
   -> exit 255, `morr@10.27.117.54: Permission denied (publickey,password)` — host key accepted
   (no warning), local login resolved, key simply not authorized on the host yet.
 
+**Session 2 (2026-12-21)** — ported the server to a Java 21 Gradle subproject,
+`agentic-tools/ssh` (package `com.baylorgenetics.agentic.ssh`, jar `ssh.jar`).
+
+- Build: `agentic-tools/ssh/build.gradle` applies `baylorgenetics.java-conventions` +
+  `application` (jackson-databind 2.13.1, main `SshMcpMain`, `applicationName = baylor-ssh`);
+  root `settings.gradle` gained `include 'agentic-tools:ssh'`. No `:core` dependency on purpose:
+  the core bootstrap's BeanShell telnetd and stdout logback would corrupt the JSON-RPC stream;
+  the module's `logback.xml` logs to stderr only.
+- Ported 1:1 from `server.pl`: protocols, tools/schemas, error codes, guardrail messages,
+  config path/defaults, audit JSONL, 64 KB cap, 600 s clamp. Timeout is Java-native
+  (`ProcessBuilder` + `destroyForcibly`), so GNU `timeout` and the `sh` temp-file stderr trick
+  are gone; `timed_out` is also true for exit 124/137. `ProcessRunner` is the test seam.
+- Tests: 35 JUnit 4 tests (`ReadOnlyGuardTest`, `SshConfigLoaderTest`, `SshCommandBuilderTest`,
+  `SshExecutorTest` with `FakeSsh` child JVM, `McpServerTest` in-process stdio, `SshMcpMainTest`
+  child JVM), replacing the 14 `smoke_test.pl` checks.
+- Validation: `:agentic-tools:ssh:test` + `installDist` green; `baylor-ssh.bat` with the real
+  `~/.baylor-agentic/ssh-hosts.json` returned 4 kafkaqa aliases, stdout clean JSONL, stderr empty;
+  a temp config with a bogus localhost port exercised a real `ssh.exe` spawn (exit 255, stderr
+  captured, audit row written in the temp audit dir).
+- Docs: new `agentic-tools/ssh/README.md`; `agentic-tools/README.md`, root `README.md` updated.
+
 ## Recommended next steps
 
 - User runs `ssh-copy-id -i ~/.ssh/baylor-agent_ed25519.pub <user>@10.27.117.54` (then .55/.56/.57)
@@ -65,6 +86,10 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
 - Reload Cline (IDE restart) and confirm the `baylor-ssh` MCP tools and the `baylor-ssh` skill
   are discovered.
 - Build/verify the container once Docker Desktop exists.
+- Session 2, awaiting approval: retire (or keep) the Perl files in `agentic-tools/ssh-mcp/`.
+- Session 2: repoint `baylor-ssh` in `~/.cline/data/settings/cline_mcp_settings.json` to
+  `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat` (needs `JAVA_HOME`/`java`), then reload Cline.
+- Session 2: update `scripts/install-agentic-tools.sh` for the Java launcher path.
 
 ## Change log
 
@@ -96,6 +121,34 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
 | `docs/environments/README.md` | 2026-12-21 16:04 | New: environment inventory index |
 | `docs/environments/qa/README.md` | 2026-12-21 16:04 | New: QA Kafka brokers table, shared host key, agent access steps |
 | `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 16:07 | Appended username-agnostic notes + change log rows |
+| `settings.gradle` | 2026-12-21 17:12 | Added `include 'agentic-tools:ssh'` |
+| `agentic-tools/ssh/build.gradle` | 2026-12-21 17:12 | New: java-conventions + application, jackson-databind 2.13.1 |
+| `agentic-tools/ssh/src/main/resources/logback.xml` | 2026-12-21 17:12 | New: stderr-only logging (stdout is the JSON-RPC stream) |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/ExecResult.java` | 2026-12-21 17:14 | New: exec result record |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/HostEntry.java` | 2026-12-21 17:14 | New: host entry record + destination |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshConfig.java` | 2026-12-21 17:14 | New: resolved config record |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/ToolResult.java` | 2026-12-21 17:14 | New: tool text payload record |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshConfigLoader.java` | 2026-12-21 17:15 | New: config path, defaults, path/key expansion |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/ReadOnlyGuard.java` | 2026-12-21 17:15 | New: readOnly allowlist, systemctl/journalctl rules, metachar ban |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshCommandBuilder.java` | 2026-12-21 17:15 | New: ssh argv builder |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/ProcessRunner.java` | 2026-12-21 17:15 | New: process execution seam |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshExecutor.java` | 2026-12-21 17:16 | New: spawn, dual-stream capture, size cap, kill on timeout |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/AuditLogger.java` | 2026-12-21 17:16 | New: JSONL audit append |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshTools.java` | 2026-12-21 17:17 | New: ssh_list_hosts / ssh_exec |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/McpServer.java` | 2026-12-21 17:17 | New: JSON-RPC stdio server |
+| `agentic-tools/ssh/src/main/java/com/baylorgenetics/agentic/ssh/SshMcpMain.java` | 2026-12-21 17:17 | New: stdio entry point |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/TestSupport.java` | 2026-12-21 17:19 | New: test helpers |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/ReadOnlyGuardTest.java` | 2026-12-21 17:19 | New: guard tests |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/SshCommandBuilderTest.java` | 2026-12-21 17:19 | New: argv tests |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/SshConfigLoaderTest.java` | 2026-12-21 17:19 | New: config loader tests |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/FakeSsh.java` | 2026-12-21 17:20 | New: test-only fake ssh process |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/SshExecutorTest.java` | 2026-12-21 17:20 | New: capture, exit code, cap, timeout kill tests |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/McpServerTest.java` | 2026-12-21 17:21 | New: in-process stdio/protocol/tool tests |
+| `agentic-tools/ssh/src/test/java/com/baylorgenetics/agentic/ssh/SshMcpMainTest.java` | 2026-12-21 17:22 | New: child-JVM stdio integration test |
+| `agentic-tools/ssh/README.md` | 2026-12-21 17:30 | New: Java server docs |
+| `agentic-tools/README.md` | 2026-12-21 17:30 | Added `ssh/` row, marked `ssh-mcp/` legacy |
+| `README.md` | 2026-12-21 17:31 | Build line for `:agentic-tools:ssh`, status update |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 17:31 | Session 2 summary, next steps, change log rows |
 
 Outside the repo (user state, created by the installer): `~/.baylor-agentic/ssh-hosts.json`
 (4 kafkaqa aliases), `~/.baylor-agentic/ssh/known_hosts`, `~/.baylor-agentic/audit/ssh-20261221.jsonl`,

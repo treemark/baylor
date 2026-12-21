@@ -32,3 +32,6 @@ bin/
 
 ### Gradle build output ###
 build/
+/build-plugin/.gradle/
+/.idea/
+/build-plugin/.gradle/

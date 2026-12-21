@@ -6,7 +6,8 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 
 | Path | Purpose |
 |------|---------|
-| `ssh-mcp/` | `baylor-ssh` MCP server: allowlisted SSH access to named hosts |
+| `ssh/` | `baylor-ssh` MCP server, Java 21 Gradle subproject: allowlisted SSH access to named hosts |
+| `ssh-mcp/` | Legacy Perl version of the same server (superseded by `ssh/`) |
 | `skills/` | Agent skills (`<name>/SKILL.md`) installed into Cline |
 
 ## Rules

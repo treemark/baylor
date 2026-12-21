@@ -22,6 +22,7 @@ Requires a JDK on `JAVA_HOME` (module targets Java 21; `.jdks/openjdk-21.0.2` lo
 ```powershell
 $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 .\gradlew.bat :core:build
+.\gradlew.bat :agentic-tools:ssh:build   # Java baylor-ssh MCP server
 ```
 
 ## Conventions
@@ -32,4 +33,5 @@ $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 ## Status
 
 Foundational modules in place: `core/` + `build-plugin/`. Agentic tool:
-`agentic-tools/ssh-mcp` (`baylor-ssh` MCP server).
+`agentic-tools/ssh` (`baylor-ssh` MCP server, Java 21); the earlier Perl version in
+`agentic-tools/ssh-mcp` remains until retired.
