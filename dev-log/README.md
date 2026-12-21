@@ -4,6 +4,8 @@ Session logs, grouped by feature subfolder. See `AGENTS.md` §5 for required fil
 
 ## Subfolders
 
+- `agentic-tools/` — MCP servers and agent skills for Baylor environments
+- `core/` — port and re-brand of the foundational `core` + `build-plugin` modules
 - `misc/` — logs that do not fit a feature subfolder
 
 Add a subfolder `README.md` with a one-line entry when a new feature subfolder is created.

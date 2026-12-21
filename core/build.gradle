@@ -1,0 +1,40 @@
+plugins {
+    id 'baylorgenetics.java-conventions'
+}
+
+dependencies {
+    api  'org.reflections:reflections:0.9.11'
+    api  'javax.annotation:javax.annotation-api:1.3.2'
+    api  group: 'org.beanshell', name: 'bsh', version: '2.0b5'
+    api  group: 'org.apache.commons', name: 'commons-pool2', version: '2.4.3'
+    api  group: 'junit', name: 'junit', version: '4.12'
+    api  'com.google.guava:guava:23.3-jre'
+    api  group: 'com.google.dagger', name: 'dagger', version: '2.15'
+    api 'org.apache.commons:commons-math3:3.6.1'
+    api 'commons-io:commons-io:2.15.1'
+//    api  'org.slf4j:slf4j-api:1.7.13'
+//    api  'log4j:log4j:1.2.17'
+//    api  group: 'org.slf4j', name: 'slf4j-log4j12', version: '1.7.21'
+    api	'uk.com.robust-it:cloning:1.9.12'
+    api  group: 'org.objenesis', name: 'objenesis', version: '2.6'
+    api 'commons-beanutils:commons-beanutils:1.9.4'
+    api  'org.apache.commons:commons-lang3:3.8.1'
+    api  'commons-collections:commons-collections:3.2.1'
+    api  group: 'com.google.guava', name: 'guava', version: '19.0'
+    api  'commons-httpclient:commons-httpclient:3.1'
+    api  'javax.cache:cache-api:1.0.0'
+    api  'org.mozilla:rhino:1.7R4'
+    api 'net.wimpi:telnetd-x:2.1.1'
+    api  group: 'junit', name: 'junit', version: '4.12'
+    api  'org.ow2.asm:asm:5.0.4'
+
+    api 'org.slf4j:slf4j-api:1.7.36'
+//    api 'ch.qos.logback:logback-classic:1.2.10'
+    api 'ch.qos.logback:logback-classic:1.4.11'
+
+    api 'ch.qos.logback:logback-core:1.2.10'
+    api 'org.apache.commons:commons-compress:1.26.2'
+    api 'com.fasterxml.jackson.core:jackson-databind:2.13.1'
+    api 'io.github.classgraph:classgraph:4.8.162'
+
+}

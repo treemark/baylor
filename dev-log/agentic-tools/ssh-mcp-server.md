@@ -1,0 +1,102 @@
+# baylor-ssh MCP server
+
+## Summary
+
+**Session 1 (2026-12-21)** — stood up `agentic-tools/` and its first tool, the `baylor-ssh`
+MCP server. Plan-mode recon had already chosen the shape: stdlib Perl (`server.pl`, JSON::PP)
+run by Git Bash's `perl.exe`, JSON-RPC 2.0 over stdio, alias-allowlisted `ssh_exec`.
+
+Act-mode work, in order:
+
+1. **Docs scaffold** — `agentic-tools/README.md`, `agentic-tools/ssh-mcp/README.md`,
+   `dev-log/agentic-tools/README.md`; added `agentic-tools/` row to root `README.md`
+   (also stripped a stray UTF-16 fragment `# baylor` from the file tail), `agentic-tools/`
+   bullet to `dev-log/README.md`, `environments/` bullet to `docs/README.md`.
+2. **Server** — `server.pl` (~350 lines): `initialize` / `ping` / `tools/list` / `tools/call`,
+   tools `ssh_list_hosts` and `ssh_exec`. Guardrails: alias allowlist, `readOnly` first-token
+   allowlist with `systemctl`/`journalctl` subcommand rules and a metacharacter ban, 64 KB
+   per-stream cap, 600 s timeout cap, JSONL audit log.
+3. **Portability fix found by smoke test** — Cygwin perl's `open3` returns no stderr handle
+   (`err=undef`). Remote stderr is now routed to a temp file via
+   `sh -c 'exec "$@" 2>"$BAYLOR_SSH_ERR"'`, which preserves argv quoting and works on Linux too.
+4. **Smoke test** — `smoke_test.pl`, fully offline (fake `ssh` script, fake temp config).
+   13/13 checks pass, including timeout kill via Git's `timeout.exe` (exit 124 → `timed_out: true`).
+5. **Cline registration** — added `baylor-ssh` to `cline_mcp_settings.json` (perl.exe +
+   absolute `server.pl` path). Verified JSON parses and the exact command line answers
+   `initialize` / `tools/list` / `ssh_list_hosts` (`{"count":0,"hosts":[]}` against the real
+   empty config).
+6. **Host keys** — VPN was up; `ssh-keyscan -t ed25519` on 10.27.117.54..57 confirmed all
+   four QA hosts share one ed25519 host key; saved as `docs/environments/qa/known_hosts.baylor`.
+7. **Installer + skill** — `scripts/install-agentic-tools.sh` created `~/.baylor-agentic/{ssh,audit}`,
+   seeded `known_hosts` (4 lines), generated `~/.ssh/baylor-agent_ed25519` (no passphrase, by
+   design for BatchMode), wrote an empty `ssh-hosts.json`, installed `~/.cline/skills/baylor-ssh`.
+8. **Container packaging** — `Dockerfile`, `entrypoint.sh`, `.dockerignore` (untested; no Docker).
+
+Blocked / awaiting user: SSH username for the QA hosts (needed for `ssh-hosts.json` and the
+`docs/environments/qa/README.md` host table), confirmation that they are "Kafka brokers", and
+the 4× `ssh-copy-id` step.
+
+**Session 1, continued (user reply: "They are kafka brokers.. but the tool should be made
+username agnostic. We need a way for the agent to authenticate as the user".)**
+
+- Made identity username-agnostic in `server.pl`: `user`, `port` and `keyFile` are all
+  optional per host. With no `user`, ssh gets a bare destination and resolves the login from
+  `~/.ssh/config` or the local login name; no `port` -> no `-p`; `keyFile` default
+  `~/.ssh/baylor-agent_ed25519`, and `"keyFile": "none"`/`""` means pass no `-i` (ssh decides).
+  `ssh_list_hosts` now returns a computed `destination`.
+- "Authenticate as the user": the operator authorizes the dedicated agent key in their own
+  account once per host via `ssh-copy-id`; the server stores no credential and never sees a
+  password. Documented in `agentic-tools/ssh-mcp/README.md` ("Identity").
+- Smoke test extended to 14 checks (adds a username-less host entry; asserts bare destination,
+  no `-p`, no `user@`). All 14 pass.
+- Docs: `docs/environments/README.md`, `docs/environments/qa/README.md` (kafka brokers,
+  shared host key, no usernames recorded).
+- Real `~/.baylor-agentic/ssh-hosts.json` now has `kafkaqa01..04` (port 22, readOnly, no user).
+- Live probe with the real config: `ssh_list_hosts` -> 4 hosts; `ssh_exec(kafkaqa01, "hostname")`
+  -> exit 255, `morr@10.27.117.54: Permission denied (publickey,password)` — host key accepted
+  (no warning), local login resolved, key simply not authorized on the host yet.
+
+## Recommended next steps
+
+- User runs `ssh-copy-id -i ~/.ssh/baylor-agent_ed25519.pub <user>@10.27.117.54` (then .55/.56/.57)
+  in Git Bash with VPN up (one password each), then verify `ssh_exec(kafkaqa01, "hostname")`.
+- If the remote login name differs from the local login (`morr`), either add `"user"` to the
+  host entries or add a `Host` block with `User` in `~/.ssh/config`.
+- Reload Cline (IDE restart) and confirm the `baylor-ssh` MCP tools and the `baylor-ssh` skill
+  are discovered.
+- Build/verify the container once Docker Desktop exists.
+
+## Change log
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `README.md` | 2026-12-21 15:47 | Added `agentic-tools/` row, updated status, stripped UTF-16 junk tail |
+| `agentic-tools/README.md` | 2026-12-21 15:47 | New: layout and rules for agentic tools |
+| `dev-log/README.md` | 2026-12-21 15:47 | Added `agentic-tools/` subfolder line |
+| `docs/README.md` | 2026-12-21 15:47 | Registered `environments/` |
+| `dev-log/agentic-tools/README.md` | 2026-12-21 15:47 | New: subfolder index |
+| `agentic-tools/ssh-mcp/server.pl` | 2026-12-21 15:52 | New: MCP stdio server (initialize/tools/list/tools/call, ssh_list_hosts, ssh_exec) |
+| `agentic-tools/ssh-mcp/smoke_test.pl` | 2026-12-21 15:52 | New: offline self-test, 13 checks |
+| `agentic-tools/ssh-mcp/ssh-hosts.example.json` | 2026-12-21 15:52 | New: config template |
+| `agentic-tools/ssh-mcp/README.md` | 2026-12-21 15:59 | New: server docs (tools, guardrails, registration, container) |
+| `agentic-tools/ssh-mcp/Dockerfile` | 2026-12-21 15:58 | New: perl-slim + openssh-client image (untested) |
+| `agentic-tools/ssh-mcp/entrypoint.sh` | 2026-12-21 15:58 | New: container entrypoint |
+| `agentic-tools/ssh-mcp/.dockerignore` | 2026-12-21 15:58 | New |
+| `agentic-tools/skills/baylor-ssh/SKILL.md` | 2026-12-21 15:53 | New: Cline skill for using the server |
+| `scripts/install-agentic-tools.sh` | 2026-12-21 15:54 | New: per-user installer (state dir, known_hosts, key, config, skills) |
+| `scripts/README.md` | 2026-12-21 15:54 | Added script entry |
+| `docs/environments/qa/known_hosts.baylor` | 2026-12-21 15:50 | New: ed25519 host keys for 10.27.117.54..57 |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 15:56 | New: this log |
+| `C:\Users\morr\.cline\data\settings\cline_mcp_settings.json` | 2026-12-21 15:51 | Registered `baylor-ssh` MCP server (outside repo) |
+| `agentic-tools/ssh-mcp/server.pl` | 2026-12-21 16:03 | Optional `user`/`port`/`keyFile` (username-agnostic identity), `destination` field, `expand_key` |
+| `agentic-tools/ssh-mcp/smoke_test.pl` | 2026-12-21 16:03 | Username-less host entry + destination/arg checks (14 total) |
+| `agentic-tools/ssh-mcp/ssh-hosts.example.json` | 2026-12-21 16:03 | Shows optional `user`/`port`/`keyFile` |
+| `agentic-tools/ssh-mcp/README.md` | 2026-12-21 16:04 | Added "Identity (username agnostic)" section |
+| `agentic-tools/skills/baylor-ssh/SKILL.md` | 2026-12-21 16:04 | Troubleshooting rows for login/identity resolution |
+| `docs/environments/README.md` | 2026-12-21 16:04 | New: environment inventory index |
+| `docs/environments/qa/README.md` | 2026-12-21 16:04 | New: QA Kafka brokers table, shared host key, agent access steps |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 16:07 | Appended username-agnostic notes + change log rows |
+
+Outside the repo (user state, created by the installer): `~/.baylor-agentic/ssh-hosts.json`
+(4 kafkaqa aliases), `~/.baylor-agentic/ssh/known_hosts`, `~/.baylor-agentic/audit/ssh-20261221.jsonl`,
+`~/.ssh/baylor-agent_ed25519(.pub)`, `~/.cline/skills/baylor-ssh/SKILL.md`.

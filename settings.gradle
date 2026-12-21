@@ -1,0 +1,7 @@
+pluginManagement {
+    includeBuild 'build-plugin'
+}
+
+rootProject.name = 'baylor'
+
+include 'core'

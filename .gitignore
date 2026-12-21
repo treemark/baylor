@@ -28,3 +28,7 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+/.gradle/
+
+### Gradle build output ###
+build/

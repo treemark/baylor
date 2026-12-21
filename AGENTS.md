@@ -116,3 +116,12 @@ Every session that makes one or more write operations **must** maintain a progre
 - The Change log table must include **every file written or modified** during the session, with the date/time and a one-line description. For dev-log file moves or cross-reference rewrites, list the affected files under their new paths.
 - Cross-reference other dev-log entries by their new path, e.g. `dev-log/pagination/pagination-end-to-end-plan.md`.
 - If the dev-log file itself does not yet exist, create it before or immediately after the first write operation.
+
+## 6. Foundational Java modules (`core/`, `build-plugin/`)
+
+- `core/` is the base for every Java subproject — read `core/README.md` before editing Java code there.
+- DI via Dagger `@Inject` only; never `new` a service. Register with `ImplementationRegistry` for `onStartup()`.
+- `Drone*` names (`DroneCoreApp`, `DroneCoreModule`) are legacy aliases for `Core*` — do not add new ones.
+- No explicit deregistration: the registry holds weak references; strong ownership is the lifecycle signal.
+- Gradle plugin ids live under `baylorgenetics.*`; `build-plugin` is wired via `pluginManagement { includeBuild 'build-plugin' }`.
+- Build needs `JAVA_HOME` at JDK 21 (`java` is not on PATH here).

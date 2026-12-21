@@ -1,0 +1,75 @@
+plugins {
+    id 'groovy'
+    id 'maven-publish'
+    id 'java-gradle-plugin'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+tasks.withType(ProcessResources) {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+repositories {
+    mavenCentral()
+    gradlePluginPortal()
+}
+
+dependencies {
+    implementation platform('org.apache.groovy:groovy-bom:4.0.23')
+    implementation 'org.apache.groovy:groovy'
+    implementation localGroovy()
+    implementation gradleApi()
+
+    api 'org.apache.commons:commons-lang3:3.12.0'
+    api 'org.apache.velocity:velocity-engine-core:2.3'
+    api 'com.github.javaparser:javaparser-core:3.25.10'
+    api 'com.github.javaparser:javaparser-symbol-solver-core:3.25.10'
+    api 'org.yaml:snakeyaml:1.33'
+
+    compileOnly 'org.projectlombok:lombok:1.18.38'
+    annotationProcessor 'org.projectlombok:lombok:1.18.38'
+    testCompileOnly 'org.projectlombok:lombok:1.18.38'
+    testAnnotationProcessor 'org.projectlombok:lombok:1.18.38'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+gradlePlugin {
+    plugins {
+        baylorGeneticsBuildPlugin {
+            id = 'baylorgenetics.build'
+            implementationClass = 'com.baylorgenetics.plugins.BaylorGeneticsBuildPlugin'
+        }
+        arduinoProtocolPlugin {
+            id = 'baylorgenetics.arduino-protocol'
+            implementationClass = 'com.baylorgenetics.plugins.arduino.ArduinoProtocolPlugin'
+        }
+        javaConventionsPlugin {
+            id = 'baylorgenetics.java-conventions'
+            implementationClass = 'com.baylorgenetics.plugins.conventions.JavaConventionsPlugin'
+        }
+        arduinoConventionsPlugin {
+            id = 'baylorgenetics.arduino-conventions'
+            implementationClass = 'com.baylorgenetics.plugins.conventions.ArduinoConventionsPlugin'
+        }
+    }
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            groupId = 'com.baylorgenetics.gradle'
+            artifactId = 'build-plugin'
+            version = 'current-SNAPSHOT'
+
+            pom {
+                name.set('Baylor Genetics Build Plugins')
+                description.set('Gradle plugins for the baylor foundational modules')
+            }
+        }
+    }
+}

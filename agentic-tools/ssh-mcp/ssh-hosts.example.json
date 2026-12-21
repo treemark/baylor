@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "keyFile": "~/.ssh/baylor-agent_ed25519",
+    "knownHostsFile": "ssh/known_hosts",
+    "auditDir": "audit",
+    "connectTimeoutSec": 10,
+    "timeoutSec": 60,
+    "maxOutputBytes": 65536
+  },
+  "hosts": {
+    "example-host": {
+      "hostname": "10.0.0.10",
+      "environment": "qa",
+      "description": "Hostname only: ssh resolves user and port itself (~/.ssh/config, then your local login)",
+      "readOnly": true
+    },
+    "example-host-explicit": {
+      "hostname": "10.0.0.11",
+      "port": 22,
+      "user": "yournetid",
+      "keyFile": "~/.ssh/some_other_key",
+      "environment": "qa",
+      "description": "user, port and keyFile are all optional overrides",
+      "readOnly": true
+    }
+  }
+}

@@ -1,0 +1,3 @@
+smoke_test.pl
+*.err
+*.jsonl
