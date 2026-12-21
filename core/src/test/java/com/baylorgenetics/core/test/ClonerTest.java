@@ -8,7 +8,4 @@ public class ClonerTest {
     public void testCloner() {
         Cloner cloner = new Cloner();
     }
-
-    @Test(expected = NullPointerException.class)
-    public void testFailed() {}
 }

@@ -36,10 +36,18 @@ Gradle 9.8.0 / JDK 21 (`.jdks/openjdk-21.0.2`). Note: the JDK truststore fails P
 resolution needs `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT -Djavax.net.ssl.trustStore=NUL`
 (not committed to the repo). Tests were not executed (`-XstartOnFirstThread` is macOS-only).
 
+Phase 6 (JDK pin + runnable tests): the build had drifted — `JAVA_HOME` unset and `.idea`
+pointed at JDK 27 + language level 1.6, which crashes `:build-plugin:compileJava` (Lombok on
+JDK 27). Pinned `.idea` (`misc.xml`/`compiler.xml`) to `openjdk-21` / `JDK_21` / bytecode 21.
+Gated `-XstartOnFirstThread` to macOS in `JavaConventionsPlugin` so `:core:test` runs on
+Windows. Removed the broken no-op `ClonerTest.testFailed()` (empty body expecting NPE).
+Verified on JDK 21: `:core:build` and `:build-plugin:build` BUILD SUCCESSFUL; `:core:test` 13/13 green.
+
 ## Recommended next steps
 
-- Run `:core:test` (needs `-XstartOnFirstThread` gated to macOS in `JavaConventionsPlugin`).
-- Decide on `.idea` JDK/language level (IDE auto-synced composite build; `misc.xml` still `JDK_1_6`).
+- ~~Run `:core:test`~~ done — gated `-XstartOnFirstThread` to macOS; 13/13 tests pass on Windows.
+- ~~`.idea` JDK/language level~~ done — pinned to `openjdk-21` / `JDK_21`.
+- Builds still need `JAVA_HOME` = JDK 21 (README documents this; not committed to the repo).
 - Optional: rename legacy `DroneCoreApp` / `DroneCoreModule` / `DroneLogConfigurator` to `Core*`.
 - Optional: drop the dead `jcenter` repo from `JavaConventionsPlugin`.
 - Pre-existing `lumenarium/app/...` example paths in `AGENTS.md` §3 left untouched.
@@ -77,3 +85,7 @@ resolution needs `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT -Djavax.net.ssl.tr
 | `dev-log/core/README.md` | 2026-12-21 16:24 | New subfolder index |
 | `.gitignore` | 2026-12-21 16:44 | Ignore Gradle `build/` output |
 | `dev-log/core/core-build-plugin-port.md` | 2026-12-21 16:46 | This file |
+| `.idea/misc.xml` | 2026-12-21 17:05 | Pin project SDK `openjdk-27` → `openjdk-21`, languageLevel `JDK_1_6` → `JDK_21` |
+| `.idea/compiler.xml` | 2026-12-21 17:05 | bytecodeTargetLevel `1.6` → `21` |
+| `build-plugin/src/main/groovy/com/baylorgenetics/plugins/conventions/JavaConventionsPlugin.groovy` | 2026-12-21 17:05 | Gate `-XstartOnFirstThread` to macOS so `:core:test` runs on Windows |
+| `core/src/test/java/com/baylorgenetics/core/test/ClonerTest.java` | 2026-12-21 17:05 | Removed broken no-op `testFailed()` (empty body expecting NPE) |

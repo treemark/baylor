@@ -65,9 +65,11 @@ class JavaConventionsPlugin implements Plugin<Project> {
 
         // Configure test task
         project.tasks.withType(Test).configureEach {
-            jvmArgs('-XstartOnFirstThread',
-                    '--add-opens', 'java.base/java.util=ALL-UNNAMED'
-            )
+            // -XstartOnFirstThread is macOS-only; passing it on Windows/Linux fails the test JVM.
+            if (System.getProperty('os.name').toLowerCase().contains('mac')) {
+                jvmArgs('-XstartOnFirstThread')
+            }
+            jvmArgs('--add-opens', 'java.base/java.util=ALL-UNNAMED')
         }
 
         project.tasks.assemble.dependsOn(project.tasks.compileTestJava)
