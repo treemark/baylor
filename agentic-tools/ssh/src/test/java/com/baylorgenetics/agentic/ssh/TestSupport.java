@@ -9,6 +9,19 @@ import java.util.Map;
 
 final class TestSupport {
 
+    /** Sample allowlist used by the tool tests: one readOnly host, one user-less, one writable. */
+    static final String HOSTS = """
+            {
+              "hosts": {
+                "kafkaqa01": { "hostname": "10.27.117.54", "port": 22, "user": "testuser",
+                               "environment": "qa", "description": "read-only smoke host", "readOnly": true },
+                "nouser": { "hostname": "10.27.117.55", "environment": "qa",
+                            "description": "username-agnostic entry", "readOnly": true },
+                "writable": { "hostname": "10.27.117.56", "user": "deploy", "readOnly": false }
+              }
+            }
+            """;
+
     private TestSupport() {
     }
 

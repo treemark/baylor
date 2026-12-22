@@ -7,9 +7,11 @@ import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
+import com.baylorgenetics.core.boot.CoreProfile;
 import com.baylorgenetics.core.perf.StackAwareStopWatch;
 import com.baylorgenetics.core.registry.ImplementationRegistry;
 import com.baylorgenetics.core.thread.MonitoredThreadPoolExecutor;
+import com.baylorgenetics.core.thread.NamedThreadFactory;
 import com.baylorgenetics.core.thread.ProcessMonitor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -23,6 +25,7 @@ public class CoreScheduler extends ScheduledThreadPoolExecutor {
 	@Inject
 	public CoreScheduler(ImplementationRegistry reg) {
 		super(10);
+		setThreadFactory(new NamedThreadFactory("CoreScheduler", CoreProfile.daemonThreads()));
 		reg.register(this);
 	}
 

@@ -134,4 +134,4 @@ Every session that makes one or more write operations **must** maintain a progre
 - Keep protocol/transport adapters (stdio JSON-RPC, HTTP) thin; logic belongs in `@Inject` services so it is testable and reusable by both a server and a skill.
 - Shell scripts are bootstrap-only (e.g. `scripts/install-agentic-tools.sh`, which installs the Java artifacts). Do not grow new features into them.
 - Legacy: `agentic-tools/ssh-mcp/` (Perl) is superseded; do not extend it.
-- Known migration debt: `agentic-tools/ssh` is Java 21 but not yet wired to `:core` (standalone because core's BeanShell telnetd and stdout logging would corrupt its JSON-RPC stream) — see `dev-log/agentic-tools/ssh-mcp-server.md`. New tools must not copy that exception.
+- MCP servers depend on `:agentic-tools:mcp` (JSON-RPC dispatch, `McpTool` SPI, stdio transport) and launch with the core headless profile plus `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener` — see `agentic-tools/mcp/README.md`. No standalone MCP servers.

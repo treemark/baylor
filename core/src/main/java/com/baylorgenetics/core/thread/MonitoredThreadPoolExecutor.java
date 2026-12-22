@@ -6,6 +6,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 
 
+import com.baylorgenetics.core.boot.CoreProfile;
 import com.baylorgenetics.core.perf.StackAwareStopWatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +38,8 @@ public class MonitoredThreadPoolExecutor extends ThreadPoolExecutor {
 
     public MonitoredThreadPoolExecutor(int corePoolSize, int maximumPoolSize, long keepAliveTime, TimeUnit unit,
                                        BlockingQueue<Runnable> workQueue, String name) {
-        super(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue, new NamedThreadFactory(name));
+        super(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue,
+                new NamedThreadFactory(name, CoreProfile.daemonThreads()));
     }
 
     @Inject

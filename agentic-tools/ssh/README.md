@@ -14,11 +14,15 @@ $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 Launcher for Cline: `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat`
 (use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`.
 
-Standalone on purpose: no `:core` dependency. The core bootstrap starts a BeanShell
-telnetd and logs to stdout, which would corrupt the JSON-RPC stream. This is known
-migration debt — `AGENTS.md` §7 requires agentic tooling on `:core`; new tools must wire
-into core (keep the transport thin, no stdout logging).
-`src/main/resources/logback.xml` logs to stderr only (root level WARN).
+Built on `:core` + `:agentic-tools:mcp`. The launcher passes
+`-Dbaylor.core.profile=headless` (stderr logging, no BeanShell telnetd, no process
+monitor, daemon threads so the JVM exits on stdin EOF), `-Dbaylor.core.log.level=warn`
+and `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener`
+(`core.jar` ships a `logback.xml` too; logback's status dump would otherwise land on
+stdout). `SshMcpMain` builds the Dagger component, calls `core().init()` to fire the
+lifecycle listeners, then hands stdio to `McpStdioTransport.serve()`.
+`src/main/resources/logback.xml` also silences logback status output and logs to
+stderr only.
 
 ## Tools
 
@@ -59,18 +63,24 @@ exit 124/137) and stderr is captured from its own pipe.
 
 | Class | Role |
 |-------|------|
-| `SshMcpMain` | Entry point: `serve(System.in, System.out)` |
-| `McpServer` | JSON-RPC dispatch, `serve(InputStream, OutputStream)` for tests |
-| `SshTools` | `ssh_list_hosts` / `ssh_exec`, timeout clamp, audit row |
+| `SshMcpMain` | Entry point: component → `app()` → `core().init()` → `transport().serve()` |
+| `SshMcpComponent` | Dagger component: `SshModule` + `McpModule` + `DroneCoreModule` |
+| `SshModule` | `McpServerInfo`, `@IntoSet` `McpTool` bindings, `ProcessRunner` → `SshExecutor` |
+| `SshMcpApp` | Holds the tools, registers as `LifeCycleListener`, logs readiness |
+| `SshListHostsTool` | `ssh_list_hosts` (`McpTool`) |
+| `SshExecTool` | `ssh_exec` (`McpTool`): timeout clamp, guardrails, audit row |
 | `ReadOnlyGuard` | readOnly allowlist, `systemctl`/`journalctl` rules, metachar ban |
 | `SshConfigLoader` | Config path, defaults, `~`/relative expansion (`SshConfig`, `HostEntry`) |
 | `SshCommandBuilder` | argv construction |
-| `SshExecutor` (`ProcessRunner`) | Process spawn, dual-stream capture, 64 KB cap, kill on timeout (`ExecResult`) |
-| `AuditLogger`, `ToolResult` | JSONL audit append, tool text payload |
+| `SshExecutor` (`ProcessRunner`) | Process spawn, dual-stream capture, cap per call, kill on timeout (`ExecResult`) |
+| `AuditLogger` | JSONL audit append |
+
+JSON-RPC dispatch, the `McpTool` SPI, the stdio transport and `~/.baylor-agentic` path
+helpers come from `:agentic-tools:mcp`.
 
 ## Tests
 
 `.\gradlew.bat :agentic-tools:ssh:test` — JUnit 4, no network: `ReadOnlyGuardTest`,
 `SshConfigLoaderTest`, `SshCommandBuilderTest`, `SshExecutorTest` (spawns `FakeSsh`
-as a child JVM), `McpServerTest` (in-process stdio, stubbed runner), `SshMcpMainTest`
-(child JVM talking stdio).
+as a child JVM), `SshListHostsToolTest`, `SshExecToolTest` (stubbed `ProcessRunner`),
+`SshMcpMainTest` (child JVM talking stdio with the headless flags).

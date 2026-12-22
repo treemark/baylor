@@ -7,5 +7,6 @@ import java.util.List;
 @FunctionalInterface
 public interface ProcessRunner {
 
-    ExecResult run(List<String> argv, int timeoutSec) throws IOException;
+    /** @param maxOutputBytes per-stream capture cap; {@code <= 0} means the default cap */
+    ExecResult run(List<String> argv, int timeoutSec, int maxOutputBytes) throws IOException;
 }

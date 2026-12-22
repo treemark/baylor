@@ -6,6 +6,7 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 
 | Path | Purpose |
 |------|---------|
+| `mcp/` | Shared MCP server framework on `:core`: `McpTool` SPI, JSON-RPC dispatch, stdio transport, `~/.baylor-agentic` paths — see `mcp/README.md` for the add-a-tool template |
 | `ssh/` | `baylor-ssh` MCP server, Java 21 Gradle subproject: allowlisted SSH access to named hosts |
 | `ssh-mcp/` | Legacy Perl version of the same server (superseded by `ssh/`) |
 | `skills/` | Agent skills (`<name>/SKILL.md`) installed into Cline |
@@ -15,6 +16,9 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 - **Java on the core framework:** every MCP server and the server side of every skill is a
   Java 21 Gradle subproject built on `:core` (Dagger `@Inject`, `ImplementationRegistry`,
   SLF4J) — see `AGENTS.md` §7. No new Perl/shell/Python tools.
+- MCP servers depend on `:agentic-tools:mcp` and launch with the core headless profile
+  (`-Dbaylor.core.profile=headless`, `-Dlogback.statusListenerClass=...NopStatusListener`) so
+  stdout stays protocol-only.
 - No credentials or private keys, and no live allowlist config in this repo: that lives in
   `~/.baylor-agentic/`. A read-only inventory (host names, IPs, roles, verified ports) is
   allowed and ships in `ssh/src/main/resources/hosts/inventory.json`; it grants no access.

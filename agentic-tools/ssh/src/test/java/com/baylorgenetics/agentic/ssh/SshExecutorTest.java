@@ -24,7 +24,7 @@ public class SshExecutorTest {
 
     @Test
     public void capturesStdoutAndStderrSeparately() throws Exception {
-        ExecResult r = new SshExecutor(65536).run(fakeArgv("hostname"), 30);
+        ExecResult r = new SshExecutor().run(fakeArgv("hostname"), 30, 65536);
         assertEquals(0, r.exitCode());
         assertFalse(r.timedOut());
         assertFalse(r.truncated());
@@ -34,14 +34,14 @@ public class SshExecutorTest {
 
     @Test
     public void nonZeroExitCodeIsReported() throws Exception {
-        ExecResult r = new SshExecutor(65536).run(fakeArgv("FAIL"), 30);
+        ExecResult r = new SshExecutor().run(fakeArgv("FAIL"), 30, 65536);
         assertEquals(42, r.exitCode());
         assertFalse(r.timedOut());
     }
 
     @Test
     public void outputIsCappedAndFlaggedTruncated() throws Exception {
-        ExecResult r = new SshExecutor(100).run(fakeArgv("BIG"), 60);
+        ExecResult r = new SshExecutor().run(fakeArgv("BIG"), 60, 100);
         assertEquals(0, r.exitCode());
         assertTrue(r.truncated());
         assertEquals(100, r.stdout().length());
@@ -49,7 +49,7 @@ public class SshExecutorTest {
 
     @Test
     public void processIsKilledOnTimeout() throws Exception {
-        ExecResult r = new SshExecutor(65536).run(fakeArgv("SLEEP"), 1);
+        ExecResult r = new SshExecutor().run(fakeArgv("SLEEP"), 1, 65536);
         assertTrue(r.timedOut());
         assertTrue("duration should be near the timeout, was " + r.durationMs(), r.durationMs() < 20_000);
     }

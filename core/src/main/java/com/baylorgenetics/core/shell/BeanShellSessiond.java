@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 
 
 import com.baylorgenetics.core.bean.BeanUtils;
+import com.baylorgenetics.core.boot.CoreProfile;
 import com.baylorgenetics.core.registry.ImplementationList;
 import com.baylorgenetics.core.registry.ImplementationRegistry;
 
@@ -54,6 +55,11 @@ public class BeanShellSessiond extends Thread {
 
     @Inject
     public BeanShellSessiond() {
+        if (!CoreProfile.shellEnabled()) {
+            logger.info("BeanShell sessiond socket not bound (set {}=true to enable)",
+                    CoreProfile.SHELL_ENABLED_PROPERTY);
+            return;
+        }
         int retries = 0;
         int startPort = 1234;
         while (ss == null && retries < 20)
@@ -81,6 +87,10 @@ public class BeanShellSessiond extends Thread {
     }
 
     public void run() {
+        if (ss == null) {
+            logger.warn("BeanShell sessiond started without a bound socket; exiting");
+            return;
+        }
         try {
             while (true) {
                 new SessiondConnection(globalNameSpace, ss.accept()).start();

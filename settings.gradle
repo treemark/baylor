@@ -5,4 +5,5 @@ pluginManagement {
 rootProject.name = 'baylor'
 
 include 'core'
+include 'agentic-tools:mcp'
 include 'agentic-tools:ssh'

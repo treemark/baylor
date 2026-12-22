@@ -5,74 +5,83 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.IntFunction;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
+import com.baylorgenetics.agentic.mcp.JsonSchemaBuilder;
+import com.baylorgenetics.agentic.mcp.McpTool;
+import com.baylorgenetics.agentic.mcp.McpToolResult;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** The two MCP tools: {@code ssh_list_hosts} and {@code ssh_exec}. */
-public final class SshTools {
+/** MCP tool {@code ssh_exec}: one non-interactive command on an allowlisted host. */
+@Singleton
+public class SshExecTool implements McpTool {
 
+    public static final String NAME = "ssh_exec";
     public static final int MAX_TIMEOUT = 600;
+
+    static final String DESCRIPTION =
+            "Run one non-interactive shell command on an allowlisted host via SSH, "
+                    + "authenticating as the operator with the configured key (default ~/.ssh/baylor-agent_ed25519). "
+                    + "Password prompts are disabled (BatchMode) so it never hangs. "
+                    + "Returns JSON: exit_code, timed_out, duration_ms, truncated, stdout, stderr. "
+                    + "readOnly hosts reject shell metacharacters and anything outside a small "
+                    + "command allowlist. Every call is appended to the local audit log.";
 
     private final ObjectMapper mapper;
     private final SshConfigLoader loader;
-    private final IntFunction<ProcessRunner> runners;
+    private final ProcessRunner runner;
+    private final AuditLogger audit;
 
-    public SshTools(ObjectMapper mapper, SshConfigLoader loader, IntFunction<ProcessRunner> runners) {
+    @Inject
+    public SshExecTool(ObjectMapper mapper, SshConfigLoader loader, ProcessRunner runner, AuditLogger audit) {
         this.mapper = mapper;
         this.loader = loader;
-        this.runners = runners;
+        this.runner = runner;
+        this.audit = audit;
     }
 
-    public ToolResult listHosts(JsonNode args) {
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public String description() {
+        return DESCRIPTION;
+    }
+
+    @Override
+    public ObjectNode inputSchema(ObjectMapper mapper) {
+        return JsonSchemaBuilder.object(mapper)
+                .string("host", "Host alias from ssh_list_hosts, e.g. kafkaqa01")
+                .string("command", "Command line passed to the remote shell (single line on readOnly hosts)")
+                .integer("timeout_s", "Kill after this many seconds (default 60, max " + MAX_TIMEOUT + ")",
+                        1, MAX_TIMEOUT)
+                .required("host", "command")
+                .build();
+    }
+
+    @Override
+    public McpToolResult call(JsonNode args) {
         SshConfig cfg;
         try {
             cfg = loader.load();
         } catch (SshConfigLoader.ConfigException e) {
-            return ToolResult.error(e.getMessage());
-        }
-        ArrayNode hosts = mapper.createArrayNode();
-        for (String alias : cfg.sortedAliases()) {
-            HostEntry h = cfg.hosts().get(alias);
-            ObjectNode o = hosts.addObject();
-            o.put("alias", alias);
-            o.put("hostname", h.hostname());
-            if (h.port() != 0) {
-                o.put("port", h.port());
-            } else {
-                o.putNull("port");
-            }
-            o.put("user", h.user());
-            o.put("destination", h.destination());
-            o.put("environment", h.environment());
-            o.put("description", h.description());
-            o.put("readOnly", h.readOnly());
-        }
-        ObjectNode payload = mapper.createObjectNode();
-        payload.put("count", hosts.size());
-        payload.set("hosts", hosts);
-        return ToolResult.ok(write(payload));
-    }
-
-    public ToolResult exec(JsonNode args) {
-        SshConfig cfg;
-        try {
-            cfg = loader.load();
-        } catch (SshConfigLoader.ConfigException e) {
-            return ToolResult.error(e.getMessage());
+            return McpToolResult.error(e.getMessage());
         }
         String alias = text(args, "host");
         String command = text(args, "command");
         HostEntry host = cfg.hosts().get(alias);
         if (host == null) {
-            return ToolResult.error("unknown host alias '" + alias + "' (call ssh_list_hosts)");
+            return McpToolResult.error("unknown host alias '" + alias + "' (call ssh_list_hosts)");
         }
         if (command.strip().isEmpty()) {
-            return ToolResult.error("command must be a non-empty string");
+            return McpToolResult.error("command must be a non-empty string");
         }
         int timeout = args.hasNonNull("timeout_s") ? args.get("timeout_s").asInt(cfg.timeoutSec()) : cfg.timeoutSec();
         if (timeout < 1) {
@@ -84,16 +93,16 @@ public final class SshTools {
         if (host.readOnly()) {
             String why = ReadOnlyGuard.violation(command);
             if (why != null) {
-                return ToolResult.error("readOnly host '" + alias + "': " + why);
+                return McpToolResult.error("readOnly host '" + alias + "': " + why);
             }
         }
 
         List<String> argv = SshCommandBuilder.build(cfg, host, command);
         ExecResult res;
         try {
-            res = runners.apply(cfg.maxOutputBytes()).run(argv, timeout);
+            res = runner.run(argv, timeout, cfg.maxOutputBytes());
         } catch (IOException e) {
-            return ToolResult.error("failed to spawn ssh: " + e.getMessage());
+            return McpToolResult.error("failed to spawn ssh: " + e.getMessage());
         }
 
         Map<String, Object> rec = new LinkedHashMap<>();
@@ -107,7 +116,7 @@ public final class SshTools {
         rec.put("truncated", res.truncated());
         rec.put("stdout_bytes", res.stdout().getBytes(StandardCharsets.UTF_8).length);
         rec.put("stderr_bytes", res.stderr().getBytes(StandardCharsets.UTF_8).length);
-        new AuditLogger(mapper, cfg.auditDir()).record(rec);
+        audit.record(cfg.auditDir(), rec);
 
         ObjectNode payload = mapper.createObjectNode();
         payload.put("host", alias);
@@ -119,12 +128,8 @@ public final class SshTools {
         payload.put("truncated", res.truncated());
         payload.put("stdout", res.stdout());
         payload.put("stderr", res.stderr());
-        return ToolResult.ok(write(payload));
-    }
-
-    private String write(JsonNode node) {
         try {
-            return mapper.writeValueAsString(node);
+            return McpToolResult.ok(mapper.writeValueAsString(payload));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("cannot serialize tool result", e);
         }

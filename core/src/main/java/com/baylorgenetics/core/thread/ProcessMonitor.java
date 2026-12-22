@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 
+import com.baylorgenetics.core.boot.CoreProfile;
 import com.baylorgenetics.core.lifecycle.LifeCycleListener;
 import com.baylorgenetics.core.logger.LogEventQueue;
 import com.baylorgenetics.core.perf.StackAwareStopWatch;
@@ -224,6 +225,10 @@ public class ProcessMonitor implements LifeCycleListener {
 
     @Override
     public void onStartup() {
+        if (!CoreProfile.processMonitorEnabled()) {
+            logger.info("ProcessMonitor poll disabled (set {}=true to enable)", CoreProfile.PROCESS_MONITOR_PROPERTY);
+            return;
+        }
         Runnable processPoll = new Runnable() {
 
             @Override

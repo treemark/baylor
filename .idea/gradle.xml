@@ -20,6 +20,7 @@
           <set>
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/agentic-tools" />
+            <option value="$PROJECT_DIR$/agentic-tools/mcp" />
             <option value="$PROJECT_DIR$/agentic-tools/ssh" />
             <option value="$PROJECT_DIR$/build-plugin" />
             <option value="$PROJECT_DIR$/core" />

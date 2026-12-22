@@ -1,5 +1,9 @@
 <configuration>
-    <!-- stdout carries the MCP JSON-RPC stream; diagnostics go to stderr only -->
+    <!-- stdout carries the MCP JSON-RPC stream; diagnostics go to stderr only.
+         Silence logback's own status output: core.jar ships a logback.xml too, and the
+         "resource occurs multiple times" warning is printed to stdout. -->
+    <statusListener class="ch.qos.logback.core.status.NopStatusListener" />
+
     <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
         <target>System.err</target>
         <encoder>

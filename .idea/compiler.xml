@@ -33,6 +33,8 @@
         <module name="baylor.agentic-tools.ssh.test" />
         <module name="baylor.core.main" />
         <module name="baylor.core.test" />
+        <module name="baylor.agentic-tools.mcp.main" />
+        <module name="baylor.agentic-tools.mcp.test" />
         <module name="baylor.agentic-tools.ssh.main" />
       </profile>
     </annotationProcessing>

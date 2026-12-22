@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 
+import com.baylorgenetics.core.boot.CoreProfile;
 import com.baylorgenetics.core.lifecycle.LifeCycleListener;
 import com.baylorgenetics.core.registry.ImplementationRegistry;
 
@@ -99,8 +100,17 @@ public class BeanShellService implements LifeCycleListener {
 		}
 	}
 
+	/** True once the telnetd-backed interactive shell has been started. */
+	public boolean isStarted() {
+		return started;
+	}
+
 	@Override
 	public void onStartup() {
+		if (!CoreProfile.shellEnabled()) {
+			logger.info("BeanShell shell disabled (set {}=true to enable)", CoreProfile.SHELL_ENABLED_PROPERTY);
+			return;
+		}
 		try {
 			startShell();
 		} catch (Exception e) {

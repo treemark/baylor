@@ -3,6 +3,8 @@ package com.baylorgenetics.agentic.ssh;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.baylorgenetics.agentic.mcp.AgenticPaths;
+
 /**
  * Builds the ssh argv:
  * {@code ssh [-i key -o IdentitiesOnly=yes] -o UserKnownHostsFile=... -o BatchMode=yes
@@ -24,7 +26,7 @@ public final class SshCommandBuilder {
             argv.add("IdentitiesOnly=yes");
         }
         argv.add("-o");
-        argv.add("UserKnownHostsFile=" + SshConfigLoader.slash(cfg.knownHostsFile()));
+        argv.add("UserKnownHostsFile=" + AgenticPaths.slash(cfg.knownHostsFile()));
         argv.add("-o");
         argv.add("BatchMode=yes");
         argv.add("-o");

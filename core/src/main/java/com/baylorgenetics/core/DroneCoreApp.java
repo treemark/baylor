@@ -50,6 +50,8 @@ public class DroneCoreApp {
 	}
 
 	public static CoreComponent createCore() {
+		// configure before building the graph so no constructor logs through logback's default stdout config
+		DroneLogConfigurator.configure();
 		CoreComponent coreComponent = DaggerCoreComponent.create();
 		DroneCoreApp core = coreComponent.coreApp();
 		core.setComponent(coreComponent);
@@ -58,6 +60,7 @@ public class DroneCoreApp {
 	}
 
 	public static CoreComponent createCore(File workingDir) {
+		DroneLogConfigurator.configure();
 		DroneCoreModule droneCoreModule = new DroneCoreModule(workingDir);
 		CoreComponent coreComponent = DaggerCoreComponent.builder().droneCoreModule(droneCoreModule).build();
 		DroneCoreApp core = coreComponent.coreApp();

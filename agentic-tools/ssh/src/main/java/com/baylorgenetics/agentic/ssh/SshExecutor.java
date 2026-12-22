@@ -8,29 +8,32 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 /**
  * Runs ssh directly (no shell wrapper) with stdout/stderr captured separately,
  * each capped at {@code maxOutputBytes}. Timeouts are enforced in-process.
  */
-public final class SshExecutor implements ProcessRunner {
+@Singleton
+public class SshExecutor implements ProcessRunner {
 
     private static final int CHUNK = 8192;
     private static final long DRAIN_JOIN_MS = 10_000;
 
-    private final int maxOutputBytes;
-
-    public SshExecutor(int maxOutputBytes) {
-        this.maxOutputBytes = maxOutputBytes > 0 ? maxOutputBytes : SshConfigLoader.DEFAULT_MAX_OUTPUT;
+    @Inject
+    public SshExecutor() {
     }
 
     @Override
-    public ExecResult run(List<String> argv, int timeoutSec) throws IOException {
+    public ExecResult run(List<String> argv, int timeoutSec, int maxOutputBytes) throws IOException {
+        int cap = maxOutputBytes > 0 ? maxOutputBytes : SshConfigLoader.DEFAULT_MAX_OUTPUT;
         long t0 = System.nanoTime();
         Process proc = new ProcessBuilder(argv).start();
         proc.getOutputStream().close();
 
-        Capture out = new Capture(proc.getInputStream(), maxOutputBytes);
-        Capture err = new Capture(proc.getErrorStream(), maxOutputBytes);
+        Capture out = new Capture(proc.getInputStream(), cap);
+        Capture err = new Capture(proc.getErrorStream(), cap);
         Thread to = start(out, "baylor-ssh-stdout");
         Thread te = start(err, "baylor-ssh-stderr");
 

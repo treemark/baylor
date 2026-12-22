@@ -11,13 +11,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
 /** Appends one JSONL row per ssh_exec to {@code <auditDir>/ssh-yyyyMMdd.jsonl} (UTC). */
 @Slf4j
-public final class AuditLogger {
+@Singleton
+public class AuditLogger {
 
     private static final DateTimeFormatter TS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
@@ -25,14 +29,13 @@ public final class AuditLogger {
             DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
 
     private final ObjectMapper mapper;
-    private final Path auditDir;
 
-    public AuditLogger(ObjectMapper mapper, Path auditDir) {
+    @Inject
+    public AuditLogger(ObjectMapper mapper) {
         this.mapper = mapper;
-        this.auditDir = auditDir;
     }
 
-    public void record(Map<String, Object> rec) {
+    public void record(Path auditDir, Map<String, Object> rec) {
         try {
             if (!Files.isDirectory(auditDir)) {
                 Files.createDirectories(auditDir);

@@ -184,6 +184,16 @@ This tight integration with `ImplementationRegistry` is the important architectu
 
 > **TODO:** Add an AI skill or MCP server that gives development agents direct access to the BeanShell runtime during debugging sessions. This would let agents inspect the live registry, query shell utilities, and reason about the in-memory graph without requiring bespoke one-off debug instrumentation.
 
+## Headless / stdio embedding
+
+`CoreProfile` (`core.boot`) makes `core` usable inside a stdio tool such as an MCP server. It reads system properties on every call, so a launcher only has to set them before `createCore()`:
+
+- `baylor.core.profile` — `app` (default) or `headless`.
+- Headless defaults: `baylor.core.log.target=stderr` (stdout stays pure protocol), `baylor.shell.enabled=false` (no telnetd port), `baylor.processmonitor.enabled=false` (no 1 s poll), `baylor.core.daemonThreads=true` (pools and `CoreScheduler` use daemon threads, so the JVM exits on stdin EOF).
+- Overrides: `baylor.core.log.target` accepts `stdout` | `stderr` | `external` (`external` keeps the application's own `logback.xml`; `DroneLogConfigurator` never resets it), `baylor.core.log.level`, and the explicit `baylor.shell.enabled` / `baylor.processmonitor.enabled` / `baylor.core.daemonThreads` booleans.
+
+Headless boot writes nothing outside stderr — keep it that way (`System.out` belongs to the protocol). `HeadlessBootTest` boots a child JVM with the profile and asserts clean stdout, no shell start, daemon pools and a natural exit.
+
 ## Notes for AI Coding Agents
 
 - **`DroneCoreApp` / `DroneCoreModule` are misnamed.** Treat them as `CoreApp` / `CoreModule`. Do not create new classes that follow this naming pattern — use plain `Core*` prefixes.

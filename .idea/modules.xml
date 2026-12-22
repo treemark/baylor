@@ -2,6 +2,10 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agentic-tools/mcp/baylor.agentic-tools.mcp.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agentic-tools/mcp/baylor.agentic-tools.mcp.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agentic-tools/mcp/baylor.agentic-tools.mcp.test.iml" filepath="$PROJECT_DIR$/.idea/modules/agentic-tools/mcp/baylor.agentic-tools.mcp.test.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agentic-tools/ssh/baylor.agentic-tools.ssh.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agentic-tools/ssh/baylor.agentic-tools.ssh.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agentic-tools/ssh/baylor.agentic-tools.ssh.test.iml" filepath="$PROJECT_DIR$/.idea/modules/agentic-tools/ssh/baylor.agentic-tools.ssh.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/baylor.core.main.iml" filepath="$PROJECT_DIR$/.idea/modules/core/baylor.core.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/baylor.core.test.iml" filepath="$PROJECT_DIR$/.idea/modules/core/baylor.core.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/build-plugin/build-plugin.main.iml" filepath="$PROJECT_DIR$/.idea/modules/build-plugin/build-plugin.main.iml" />

@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 
+import com.baylorgenetics.core.boot.CoreProfile;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,6 +49,19 @@ public class DroneLogConfigurator {
 	}
 
 	public synchronized static void configure() {
+		configure(CoreProfile.logTarget(), CoreProfile.logLevel());
+	}
+
+	/**
+	 * @param target {@code stdout} | {@code stderr} | {@code external} (keep the
+	 *               application's own logback configuration; nothing is reset)
+	 * @param level  root log level, e.g. {@code INFO} or {@code WARN}
+	 */
+	public synchronized static void configure(String target, String level) {
+		if (target != null && CoreProfile.LOG_EXTERNAL.equalsIgnoreCase(target)) {
+			configured = true;
+			return;
+		}
 		if (!configured) {
 			try {
 				configured = true;
@@ -63,11 +78,12 @@ public class DroneLogConfigurator {
 				ConsoleAppender consoleAppender = new ConsoleAppender();
 				consoleAppender.setContext(context);
 				consoleAppender.setEncoder(encoder);
+				consoleAppender.setTarget(CoreProfile.LOG_STDERR.equalsIgnoreCase(target) ? "System.err" : "System.out");
 				consoleAppender.start();
 
 				ch.qos.logback.classic.Logger rootLogger = context.getLogger(Logger.ROOT_LOGGER_NAME);
 				rootLogger.addAppender(consoleAppender);
-				rootLogger.setLevel(Level.INFO);
+				rootLogger.setLevel(Level.toLevel(level, Level.INFO));
 			} catch (Exception e) {
 				logger.error("Failed to configure logging", e);
 			}

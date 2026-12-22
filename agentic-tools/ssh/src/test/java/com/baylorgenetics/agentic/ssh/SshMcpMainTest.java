@@ -33,8 +33,11 @@ public class SshMcpMainTest {
 
     private String[] runChild(Path configPath, String... requests) throws Exception {
         String script = String.join("\n", requests) + "\n";
-        ProcessBuilder pb = new ProcessBuilder(TestSupport.javaBin(), "-cp",
-                System.getProperty("java.class.path"), SshMcpMain.class.getName());
+        ProcessBuilder pb = new ProcessBuilder(TestSupport.javaBin(),
+                "-Dbaylor.core.profile=headless",
+                "-Dbaylor.core.log.level=warn",
+                "-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener",
+                "-cp", System.getProperty("java.class.path"), SshMcpMain.class.getName());
         pb.environment().put("BAYLOR_SSH_CONFIG", configPath.toString());
         pb.environment().remove("BAYLOR_SSH_BIN");
         Process p = pb.start();

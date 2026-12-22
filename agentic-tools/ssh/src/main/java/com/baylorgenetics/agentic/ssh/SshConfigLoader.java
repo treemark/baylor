@@ -9,15 +9,20 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
+import com.baylorgenetics.agentic.mcp.AgenticPaths;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Loads ssh-hosts.json. Config path: {@code $BAYLOR_SSH_CONFIG}, else
- * {@code $HOME/.baylor-agentic/ssh-hosts.json}. Relative path settings resolve
+ * {@code ~/.baylor-agentic/ssh-hosts.json}. Relative path settings resolve
  * against the config file's directory; {@code ~/} resolves against home.
  */
-public final class SshConfigLoader {
+@Singleton
+public class SshConfigLoader {
 
     static final String DEFAULT_KEY_FILE = "~/.ssh/baylor-agent_ed25519";
     static final String DEFAULT_KNOWN_HOSTS = "ssh/known_hosts";
@@ -30,14 +35,16 @@ public final class SshConfigLoader {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private final Function<String, String> env;
+    private final AgenticPaths paths;
 
-    public SshConfigLoader() {
-        this(System::getenv);
+    @Inject
+    public SshConfigLoader(AgenticPaths paths) {
+        this.paths = paths;
     }
 
+    /** Test seam: binds environment lookups to a fixed env. */
     SshConfigLoader(Function<String, String> env) {
-        this.env = env;
+        this(new AgenticPaths(env));
     }
 
     /** Thrown with the operator-facing message (matches the Perl server's error strings). */
@@ -50,13 +57,13 @@ public final class SshConfigLoader {
     public SshConfig load() {
         Path path = configPath();
         if (!Files.isRegularFile(path)) {
-            throw new ConfigException("config not found: " + slash(path));
+            throw new ConfigException("config not found: " + AgenticPaths.slash(path));
         }
         String raw;
         try {
             raw = Files.readString(path, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new ConfigException("cannot read config: " + slash(path) + " (" + e.getMessage() + ")");
+            throw new ConfigException("cannot read config: " + AgenticPaths.slash(path) + " (" + e.getMessage() + ")");
         }
         JsonNode root;
         try {
@@ -65,7 +72,7 @@ public final class SshConfigLoader {
             root = null;
         }
         if (root == null || !root.isObject()) {
-            throw new ConfigException("config is not valid JSON: " + slash(path));
+            throw new ConfigException("config is not valid JSON: " + AgenticPaths.slash(path));
         }
 
         Path base = path.toAbsolutePath().getParent();
@@ -116,23 +123,15 @@ public final class SshConfigLoader {
     }
 
     Path configPath() {
-        String override = env.apply("BAYLOR_SSH_CONFIG");
+        String override = paths.env("BAYLOR_SSH_CONFIG");
         if (override != null && !override.isEmpty()) {
             return Path.of(override);
         }
-        return Path.of(home(), ".baylor-agentic", "ssh-hosts.json");
-    }
-
-    private String home() {
-        String h = env.apply("HOME");
-        if (h == null || h.isEmpty()) {
-            h = env.apply("USERPROFILE");
-        }
-        return (h == null || h.isEmpty()) ? "." : h;
+        return paths.stateFile("ssh-hosts.json");
     }
 
     private String resolveBin(String envName, String[] candidates, String fallback) {
-        String fromEnv = env.apply(envName);
+        String fromEnv = paths.env(envName);
         if (fromEnv != null && !fromEnv.isEmpty() && Files.isRegularFile(Path.of(fromEnv))) {
             return fromEnv;
         }
@@ -146,10 +145,7 @@ public final class SshConfigLoader {
 
     /** Resolve a path setting: {@code ~/x} against home, relative against the config dir. */
     String underBase(Path base, String p) {
-        if (p.startsWith("~/") || p.startsWith("~\\")) {
-            return slash(Path.of(home(), p.substring(2)));
-        }
-        return isAbs(p) ? slash(Path.of(p)) : slash(base.resolve(p));
+        return paths.under(base, p);
     }
 
     /**
@@ -165,14 +161,6 @@ public final class SshConfigLoader {
             return "";
         }
         return underBase(base, trimmed);
-    }
-
-    private static boolean isAbs(String p) {
-        return p.matches("^[A-Za-z]:[\\\\/].*") || p.startsWith("/") || p.startsWith("\\");
-    }
-
-    static String slash(Path p) {
-        return p.toString().replace('\\', '/');
     }
 
     private static String text(JsonNode node, String field) {
