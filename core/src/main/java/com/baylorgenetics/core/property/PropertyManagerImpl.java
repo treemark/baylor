@@ -10,9 +10,7 @@ import java.util.Properties;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
-import javax.inject.Singleton;
-
-import com.baylorgenetics.core.DroneCoreException;
+import com.baylorgenetics.core.CoreException;
 import com.baylorgenetics.core.registry.ImplementationList;
 
 @Singleton
@@ -57,7 +55,7 @@ public class PropertyManagerImpl implements PropertyManager {
 			}
 			return changedField;
 		} catch (Exception e) {
-			throw new DroneCoreException("Failed to inject proeprties into bean: " + bean, e);
+			throw new CoreException("Failed to inject proeprties into bean: " + bean, e);
 		}
 	}
 
@@ -67,7 +65,7 @@ public class PropertyManagerImpl implements PropertyManager {
 			f.set(bean, value);
 			return !equals(value, oldValue);
 		} catch (Exception e) {
-			throw new DroneCoreException("Failed to set field." + f, e);
+			throw new CoreException("Failed to set field." + f, e);
 		}
 	}
 
@@ -97,7 +95,7 @@ public class PropertyManagerImpl implements PropertyManager {
 		try {
 			props.load(in);
 		} catch (IOException e) {
-			throw new DroneCoreException("Failed to load properties from input stream", e);
+			throw new CoreException("Failed to load properties from input stream", e);
 		}
 		Properties oldProps = properties;
 		properties = props;

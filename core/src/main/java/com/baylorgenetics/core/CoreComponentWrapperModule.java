@@ -40,7 +40,7 @@ public class CoreComponentWrapperModule {
 
 	@Provides
 	@Singleton
-	public DroneCoreApp coreApp() {
+	public CoreApp coreApp() {
 		return coreComponent.coreApp();
 	}
 

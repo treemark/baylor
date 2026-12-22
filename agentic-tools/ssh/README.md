@@ -67,7 +67,7 @@ exit 124/137) and stderr is captured from its own pipe.
 | Class | Role |
 |-------|------|
 | `SshMcpMain` | Entry point: component → `app()` → `core().init()` → `transport().serve()` |
-| `SshMcpComponent` | Dagger component: `SshModule` + `McpModule` + `DroneCoreModule` |
+| `SshMcpComponent` | Dagger component: `SshModule` + `McpModule` + `CoreModule` |
 | `SshModule` | `McpServerInfo`, `@IntoSet` `McpTool<?, ?>` bindings, `ProcessRunner` → `SshExecutor` |
 | `SshMcpApp` | Holds the tools, registers as `LifeCycleListener`, logs readiness |
 | `SshListHostsTool` | `ssh_list_hosts` (`McpTool<SshListHostsArgs, SshListHostsResult>`, `READ_ONLY`) |

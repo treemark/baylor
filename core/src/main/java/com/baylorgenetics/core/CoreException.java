@@ -1,22 +1,22 @@
 package com.baylorgenetics.core;
 
-public class DroneCoreException extends RuntimeException {
+public class CoreException extends RuntimeException {
 
-	public DroneCoreException() {
+	public CoreException() {
 		// TODO Auto-generated constructor stub
 	}
 
-	public DroneCoreException(String message) {
+	public CoreException(String message) {
 		super(message);
 		// TODO Auto-generated constructor stub
 	}
 
-	public DroneCoreException(Throwable cause) {
+	public CoreException(Throwable cause) {
 		super(cause);
 		// TODO Auto-generated constructor stub
 	}
 
-	public DroneCoreException(String message, Throwable cause) {
+	public CoreException(String message, Throwable cause) {
 		super(message, cause);
 		// TODO Auto-generated constructor stub
 	}

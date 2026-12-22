@@ -6,7 +6,7 @@ For a deeper explanation of the registry architecture, weak-reference event mode
 
 ## Naming Note
 
-`DroneCoreApp` and `DroneCoreModule` are legacy names — they originated when the framework was drone-specific. They should be understood (and eventually renamed) as `CoreApp` and `CoreModule`. Do not infer drone-specific behavior from their names.
+`CoreApp` and `CoreModule` are legacy names — they originated when the framework was drone-specific. They should be understood (and eventually renamed) as `CoreApp` and `CoreModule`. Do not infer drone-specific behavior from their names.
 
 ## Lombok
 
@@ -17,8 +17,8 @@ Lombok annotations such as @Slf4j, @Data, @Getters should be used where appropri
 | Class | Role |
 |---|---|
 | `CoreComponent` | The root Dagger 2 `@Component`. The single source of truth for all injectable singletons. |
-| `DroneCoreModule` *(alias: CoreModule)* | The root Dagger `@Module`. Provides all core bindings: registry, thread pool, scheduler, HTTP client, property manager, cloner. |
-| `DroneCoreApp` *(alias: CoreApp)* | Application entry point. Bootstraps the Dagger graph, configures logging, and fires `ImplementationRegistry.initializeNewInstances()`. |
+| `CoreModule` *(alias: CoreModule)* | The root Dagger `@Module`. Provides all core bindings: registry, thread pool, scheduler, HTTP client, property manager, cloner. |
+| `CoreApp` *(alias: CoreApp)* | Application entry point. Bootstraps the Dagger graph, configures logging, and fires `ImplementationRegistry.initializeNewInstances()`. |
 | `ImplementationRegistry` | Runtime service locator. Modules register interface implementations here; the registry initializes them in post-DI order. |
 | `CoreScheduler` | A `ScheduledThreadPoolExecutor` for periodic/delayed tasks. |
 | `CoreThreadPool` | Monitored shared executor for async work, thread naming, and runtime task observability. |
@@ -64,8 +64,8 @@ Think carefully when creating new classes, not all classes require management by
 Every Dagger-backed application entry point should follow these rules:
 
 - The application root class belongs in the Dagger graph and should expose an `@Inject`-annotated constructor.
-- The application `@Component` must include `DroneCoreModule.class`, either directly or through a component definition that already includes it.
-- The application `@Component` must expose the application root object itself, not just `DroneCoreApp`, so the bootstrap can force creation of the full app graph.
+- The application `@Component` must include `CoreModule.class`, either directly or through a component definition that already includes it.
+- The application `@Component` must expose the application root object itself, not just `CoreApp`, so the bootstrap can force creation of the full app graph.
 - The bootstrap must instantiate the app root before calling `core().init()`. This ensures lifecycle listeners run only after the application graph is materialized.
 - Feature modules (graphics, hardware, protocol) are layered in by adding their `@Module`s to the application `@Component`; `core` does not depend on them.
 
@@ -112,7 +112,7 @@ public class MyService implements LifeCycleListener {
 }
 ```
 
-`DroneCoreApp.init()` calls `reg.initializeNewInstances()`, which invokes `onStartup()` on all registered listeners **in registration order**. Only listeners that have already been instantiated and registered before `init()` is called will receive `onStartup()`. This is why application roots must be forced into existence via `component.app()` before `component.core().init()` — any `LifeCycleListener` in the app subgraph that has not yet been constructed will silently miss startup.
+`CoreApp.init()` calls `reg.initializeNewInstances()`, which invokes `onStartup()` on all registered listeners **in registration order**. Only listeners that have already been instantiated and registered before `init()` is called will receive `onStartup()`. This is why application roots must be forced into existence via `component.app()` before `component.core().init()` — any `LifeCycleListener` in the app subgraph that has not yet been constructed will silently miss startup.
 
 ## ImplementationRegistry and Dagger lazy instantiation
 
@@ -196,10 +196,10 @@ Headless boot writes nothing outside stderr — keep it that way (`System.out` b
 
 ## Notes for AI Coding Agents
 
-- **`DroneCoreApp` / `DroneCoreModule` are misnamed.** Treat them as `CoreApp` / `CoreModule`. Do not create new classes that follow this naming pattern — use plain `Core*` prefixes.
+- **`CoreApp` / `CoreModule` are misnamed.** Treat them as `CoreApp` / `CoreModule`. Do not create new classes that follow this naming pattern — use plain `Core*` prefixes.
 - **Do not instantiate services with `new`.** All services must be `@Inject`-annotated and resolved through the Dagger component.
 - **Use `ImplementationRegistry` for post-construction initialization**, not constructor logic or `static` initializers.
-- **`CoreComponent` is the injection root.** Subproject components should include `DroneCoreModule` in their `@Component(modules = {...})` declaration to inherit core bindings.
+- **`CoreComponent` is the injection root.** Subproject components should include `CoreModule` in their `@Component(modules = {...})` declaration to inherit core bindings.
 - **Logging:** Use SLF4J (`LoggerFactory.getLogger(...)`) everywhere. Do not use `System.out` or Log4j directly.
 - **Threading:** Submit async work to `CoreThreadPool` via `@Named("coreThreadPool") ExecutorService`. Use `CoreScheduler` for periodic tasks. Do not create raw threads.
 - **Agentic tooling lives on this module:** MCP servers, agent skills and automation scripts are Java subprojects built on `core` (`@Inject` services + `ImplementationRegistry`) — see `AGENTS.md` §7.

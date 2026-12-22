@@ -10,7 +10,7 @@ import org.junit.Test;
 
 import com.baylorgenetics.core.CoreComponent;
 import com.baylorgenetics.core.DaggerCoreComponent;
-import com.baylorgenetics.core.DroneCoreModule;
+import com.baylorgenetics.core.CoreModule;
 import com.baylorgenetics.core.logger.DroneLogConfigurator;
 
 public class SchedulerTest {
@@ -19,7 +19,7 @@ public class SchedulerTest {
 
 	@Before
 	public void initDagger() {
-		this.core = DaggerCoreComponent.builder().droneCoreModule(new DroneCoreModule()).build();
+		this.core = DaggerCoreComponent.builder().coreModule(new CoreModule()).build();
 		DroneLogConfigurator.configure();
 	}
 

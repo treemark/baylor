@@ -7,7 +7,7 @@ profile, add a shared `:agentic-tools:mcp` module (JSON-RPC protocol, tool SPI,
 stdio transport), then migrate `agentic-tools/ssh` onto Dagger + `:core`.
 
 Blockers found in core during planning: `DroneLogConfigurator` logs to stdout and
-resets any subproject `logback.xml`; `DroneCoreApp` injects `BeanShellService` so
+resets any subproject `logback.xml`; `CoreApp` injects `BeanShellService` so
 every bootstrap binds a telnetd port; `ProcessMonitor`/`CoreScheduler`/`CoreThreadPool`
 use non-daemon threads so a stdio process cannot exit on EOF.
 
@@ -18,11 +18,11 @@ supports `stdout`/`stderr`/`external`; `BeanShellService.isStarted()` added.
 
 Two extra blockers the new `HeadlessBootTest` exposed (both fixed in step 1):
 1. `BeanShellSessiond`'s `@Inject` constructor binds the telnetd `ServerSocket`, and
-   it is built when `DroneCoreApp` is injected with `BeanShellService` — i.e. before
+   it is built when `CoreApp` is injected with `BeanShellService` — i.e. before
    `init()` configures logging. The port message therefore printed on stdout via
    logback's default config. The bind is now gated on `CoreProfile.shellEnabled()`
    and `run()` exits if the socket is null.
-2. Because of that, `DroneCoreApp.createCore(...)` now calls
+2. Because of that, `CoreApp.createCore(...)` now calls
    `DroneLogConfigurator.configure()` before building the graph, so no `@Inject`
    constructor can log through logback's default stdout config.
 
@@ -40,7 +40,7 @@ seeds `~/.baylor-agentic/` and skills; the mcp/core jars ship inside the ssh dis
 
 Step 3 (ssh migration) implemented and green. `agentic-tools/ssh` now depends on
 `:agentic-tools:mcp`, boots the Dagger graph (`SshModule` + `McpModule` +
-`DroneCoreModule` → `SshMcpComponent`), launches with the headless profile, and
+`CoreModule` → `SshMcpComponent`), launches with the headless profile, and
 deletes its own `McpServer`/`ToolResult`/`SshTools`. `SshMcpMain` = `app()` →
 `core().init()` → `transport().serve()`. `SshConfigLoader`/`SshExecutor`/`AuditLogger`
 are `@Inject` services; `AgenticPaths` replaced ssh's private env/home/slash helpers

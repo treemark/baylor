@@ -19,9 +19,9 @@ import com.rits.cloning.Cloner;
 import dagger.Component;
 
 @Singleton
-@Component(modules = { DroneCoreModule.class })
+@Component(modules = { CoreModule.class })
 public interface CoreComponent {
-	DroneCoreApp coreApp();
+	CoreApp coreApp();
 
 	HttpClientI httpClient();
 

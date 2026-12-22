@@ -1,14 +1,10 @@
 package com.baylorgenetics.core.boot;
 
 import javax.inject.Inject;
-import javax.inject.Singleton;
 
-
+import com.baylorgenetics.core.CoreApp;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-
-import com.baylorgenetics.core.DroneCoreApp;
 import com.baylorgenetics.core.registry.ImplementationRegistry;
 import com.baylorgenetics.core.shell.ShellUtility;
 
@@ -33,7 +29,7 @@ public class CoreBootLoader {
 	static Logger logger = LoggerFactory.getLogger(CoreBootLoader.class);
 
 	@Inject
-	DroneCoreApp coreApp;
+    CoreApp coreApp;
 
 	public static void main(String[] args) {
 		// CoreBootLoaderApp app =

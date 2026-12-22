@@ -1,7 +1,7 @@
 package com.baylorgenetics.core.test;
 
+import com.baylorgenetics.core.CoreApp;
 import com.baylorgenetics.core.CoreComponentWrapperModule;
-import com.baylorgenetics.core.DroneCoreApp;
 import com.baylorgenetics.core.registry.CoreTestRunner;
 import com.baylorgenetics.core.registry.ImplementationRegistry;
 import com.baylorgenetics.core.registry.InitDagger;
@@ -24,12 +24,12 @@ public class BaseCoreTest {
     @Component(modules = {  CoreComponentWrapperModule.class})
     public interface TestComponent {
         void inject(BaseCoreTest inst);
-        DroneCoreApp core();
+        CoreApp core();
     }
 
     @InitDagger
     public TestComponent initDagger() {
-        TestComponent comp = DaggerBaseCoreTest_TestComponent.builder().coreComponentWrapperModule(new CoreComponentWrapperModule(DroneCoreApp.createCore())).build();
+        TestComponent comp = DaggerBaseCoreTest_TestComponent.builder().coreComponentWrapperModule(new CoreComponentWrapperModule(CoreApp.createCore())).build();
         comp.core().init();
         comp.inject(this);
         return comp;

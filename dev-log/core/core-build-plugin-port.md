@@ -48,7 +48,7 @@ Verified on JDK 21: `:core:build` and `:build-plugin:build` BUILD SUCCESSFUL; `:
 - ~~Run `:core:test`~~ done — gated `-XstartOnFirstThread` to macOS; 13/13 tests pass on Windows.
 - ~~`.idea` JDK/language level~~ done — pinned to `openjdk-21` / `JDK_21`.
 - Builds still need `JAVA_HOME` = JDK 21 (README documents this; not committed to the repo).
-- Optional: rename legacy `DroneCoreApp` / `DroneCoreModule` / `DroneLogConfigurator` to `Core*`.
+- Optional: rename legacy `CoreApp` / `CoreModule` / `DroneLogConfigurator` to `Core*`.
 - Optional: drop the dead `jcenter` repo from `JavaConventionsPlugin`.
 - Pre-existing `lumenarium/app/...` example paths in `AGENTS.md` §3 left untouched.
 

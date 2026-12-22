@@ -17,9 +17,9 @@ import com.baylorgenetics.core.shell.BeanShellService;
 import com.baylorgenetics.core.thread.CoreThreadPool;
 
 @Singleton
-public class DroneCoreApp {
+public class CoreApp {
 	@Inject
-	public DroneCoreApp() {
+	public CoreApp() {
 	}
 
 	@Inject
@@ -53,7 +53,7 @@ public class DroneCoreApp {
 		// configure before building the graph so no constructor logs through logback's default stdout config
 		DroneLogConfigurator.configure();
 		CoreComponent coreComponent = DaggerCoreComponent.create();
-		DroneCoreApp core = coreComponent.coreApp();
+		CoreApp core = coreComponent.coreApp();
 		core.setComponent(coreComponent);
 		core.run();
 		return coreComponent;
@@ -61,9 +61,9 @@ public class DroneCoreApp {
 
 	public static CoreComponent createCore(File workingDir) {
 		DroneLogConfigurator.configure();
-		DroneCoreModule droneCoreModule = new DroneCoreModule(workingDir);
-		CoreComponent coreComponent = DaggerCoreComponent.builder().droneCoreModule(droneCoreModule).build();
-		DroneCoreApp core = coreComponent.coreApp();
+		CoreModule droneCoreModule = new CoreModule(workingDir);
+		CoreComponent coreComponent = DaggerCoreComponent.builder().coreModule(droneCoreModule).build();
+		CoreApp core = coreComponent.coreApp();
 		core.setComponent(coreComponent);
 		core.run();
 		return coreComponent;

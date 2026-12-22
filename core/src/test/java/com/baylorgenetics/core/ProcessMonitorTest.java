@@ -35,10 +35,10 @@ public class ProcessMonitorTest {
     CoreScheduler scheduler;
 
     @Singleton
-    @Component(modules = {  DroneCoreModule.class})
+    @Component(modules = {  CoreModule.class})
     public interface TestComponent {
         void inject(ProcessMonitorTest inst);
-        DroneCoreApp core();
+        CoreApp core();
     }
 
     @InitDagger

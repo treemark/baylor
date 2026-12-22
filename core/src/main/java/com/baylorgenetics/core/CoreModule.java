@@ -27,7 +27,7 @@ import dagger.Module;
 import dagger.Provides;
 
 @Module()
-public class DroneCoreModule {
+public class CoreModule {
 
 	public static void main(String[] args) {
 		try {
@@ -44,11 +44,11 @@ public class DroneCoreModule {
 
 	private File workingDir;
 
-	public DroneCoreModule() {
+	public CoreModule() {
 		this(new File("."));
 	}
 
-	public DroneCoreModule(File workingDir) {
+	public CoreModule(File workingDir) {
 		this.workingDir = workingDir;
 	}
 

@@ -3,7 +3,7 @@ package com.baylorgenetics.core.boot;
 import org.slf4j.LoggerFactory;
 
 import com.baylorgenetics.core.CoreComponent;
-import com.baylorgenetics.core.DroneCoreApp;
+import com.baylorgenetics.core.CoreApp;
 
 /**
  * Test-only bootstrap: boots core under whatever profile the JVM was launched
@@ -15,7 +15,7 @@ public final class HeadlessBootMain {
     }
 
     public static void main(String[] args) {
-        CoreComponent comp = DroneCoreApp.createCore();
+        CoreComponent comp = CoreApp.createCore();
         LoggerFactory.getLogger(HeadlessBootMain.class).info("headless boot probe");
         System.err.println("PROFILE_HEADLESS=" + CoreProfile.headless());
         System.err.println("LOG_TARGET=" + CoreProfile.logTarget());
