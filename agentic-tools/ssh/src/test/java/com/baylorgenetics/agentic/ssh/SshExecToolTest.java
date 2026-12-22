@@ -15,10 +15,10 @@ import java.util.stream.Stream;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.baylorgenetics.agentic.mcp.McpSchema;
 import com.baylorgenetics.agentic.mcp.McpToolResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 public class SshExecToolTest {
 
@@ -52,15 +52,12 @@ public class SshExecToolTest {
     }
 
     private SshExecTool tool(ProcessRunner runner) {
-        return new SshExecTool(mapper, TestSupport.loader(dir.resolve("ssh-hosts.json")), runner,
+        return new SshExecTool(TestSupport.loader(dir.resolve("ssh-hosts.json")), runner,
                 new AuditLogger(mapper));
     }
 
-    private McpToolResult exec(SshExecTool tool, String host, String command) {
-        ObjectNode args = mapper.createObjectNode();
-        args.put("host", host);
-        args.put("command", command);
-        return tool.call(args);
+    private McpToolResult<SshExecResult> exec(SshExecTool tool, String host, String command) {
+        return tool.call(new SshExecArgs(host, command, null));
     }
 
     @Test
@@ -68,7 +65,7 @@ public class SshExecToolTest {
         SshExecTool tool = tool(cannedOk());
         assertEquals("ssh_exec", tool.name());
         assertTrue(tool.description().contains("readOnly hosts"));
-        JsonNode schema = tool.inputSchema(mapper);
+        JsonNode schema = McpSchema.from(tool.argsType(), mapper);
         assertEquals("host", schema.path("required").get(0).asText());
         assertEquals("command", schema.path("required").get(1).asText());
         assertEquals(600, schema.path("properties").path("timeout_s").path("maximum").asInt());
@@ -77,19 +74,19 @@ public class SshExecToolTest {
 
     @Test
     public void execRunsAllowlistedCommandAndReportsPayload() throws IOException {
-        McpToolResult r = exec(tool(cannedOk()), "kafkaqa01", "hostname");
-        assertFalse(r.text(), r.isError());
+        McpToolResult<SshExecResult> r = exec(tool(cannedOk()), "kafkaqa01", "hostname");
+        assertFalse(r.isError());
 
-        JsonNode payload = mapper.readTree(r.text());
-        assertEquals("kafkaqa01", payload.path("host").asText());
-        assertEquals("10.27.117.54", payload.path("hostname").asText());
-        assertEquals("testuser", payload.path("user").asText());
-        assertEquals(0, payload.path("exit_code").asInt());
-        assertFalse(payload.path("timed_out").asBoolean());
-        assertEquals(12, payload.path("duration_ms").asLong());
-        assertFalse(payload.path("truncated").asBoolean());
-        assertEquals("fake-out", payload.path("stdout").asText());
-        assertEquals("fake-err", payload.path("stderr").asText());
+        SshExecResult payload = r.value();
+        assertEquals("kafkaqa01", payload.host());
+        assertEquals("10.27.117.54", payload.hostname());
+        assertEquals("testuser", payload.user());
+        assertEquals(0, payload.exitCode());
+        assertFalse(payload.timedOut());
+        assertEquals(12, payload.durationMs());
+        assertFalse(payload.truncated());
+        assertEquals("fake-out", payload.stdout());
+        assertEquals("fake-err", payload.stderr());
 
         assertEquals(1, ranArgv.size());
         List<String> argv = ranArgv.get(0);
@@ -106,12 +103,8 @@ public class SshExecToolTest {
 
     @Test
     public void execOnUsernameLessHostOmitsPortAndUser() throws IOException {
-        ObjectNode args = mapper.createObjectNode();
-        args.put("host", "nouser");
-        args.put("command", "uptime");
-        args.put("timeout_s", 30);
-        McpToolResult r = tool(cannedOk()).call(args);
-        assertFalse(r.text(), r.isError());
+        McpToolResult<SshExecResult> r = tool(cannedOk()).call(new SshExecArgs("nouser", "uptime", 30));
+        assertFalse(r.isError());
         List<String> argv = ranArgv.get(0);
         assertFalse(argv.contains("-p"));
         assertTrue(argv.stream().noneMatch(a -> a.contains("@")));
@@ -122,23 +115,17 @@ public class SshExecToolTest {
 
     @Test
     public void writableHostSkipsReadOnlyGuard() {
-        McpToolResult r = exec(tool(cannedOk()), "writable", "rm -rf /tmp/x && echo done");
-        assertFalse(r.text(), r.isError());
+        McpToolResult<SshExecResult> r = exec(tool(cannedOk()), "writable", "rm -rf /tmp/x && echo done");
+        assertFalse(r.isError());
         List<String> argv = ranArgv.get(0);
         assertEquals("rm -rf /tmp/x && echo done", argv.get(argv.size() - 1));
     }
 
     @Test
     public void timeoutIsClamped() {
-        ObjectNode high = mapper.createObjectNode();
-        high.put("host", "kafkaqa01");
-        high.put("command", "hostname");
-        high.put("timeout_s", 9999);
-        ObjectNode low = high.deepCopy();
-        low.put("timeout_s", 0);
         SshExecTool tool = tool(cannedOk());
-        tool.call(high);
-        tool.call(low);
+        tool.call(new SshExecArgs("kafkaqa01", "hostname", 9999));
+        tool.call(new SshExecArgs("kafkaqa01", "hostname", 0));
         assertEquals(Integer.valueOf(600), ranTimeouts.get(0));
         assertEquals(Integer.valueOf(1), ranTimeouts.get(1));
     }
@@ -146,41 +133,41 @@ public class SshExecToolTest {
     @Test
     public void unknownAliasAndEmptyCommandRejected() {
         SshExecTool tool = tool(cannedOk());
-        McpToolResult unknown = exec(tool, "nope", "hostname");
+        McpToolResult<SshExecResult> unknown = exec(tool, "nope", "hostname");
         assertTrue(unknown.isError());
-        assertEquals("unknown host alias 'nope' (call ssh_list_hosts)", unknown.text());
+        assertEquals("unknown host alias 'nope' (call ssh_list_hosts)", unknown.error());
 
-        McpToolResult blank = exec(tool, "kafkaqa01", "   ");
+        McpToolResult<SshExecResult> blank = exec(tool, "kafkaqa01", "   ");
         assertTrue(blank.isError());
-        assertEquals("command must be a non-empty string", blank.text());
+        assertEquals("command must be a non-empty string", blank.error());
         assertTrue(ranArgv.isEmpty());
     }
 
     @Test
     public void readOnlyGuardrailsRejectBeforeSpawning() {
         SshExecTool tool = tool(cannedOk());
-        McpToolResult rm = exec(tool, "kafkaqa01", "rm -rf /tmp/x");
+        McpToolResult<SshExecResult> rm = exec(tool, "kafkaqa01", "rm -rf /tmp/x");
         assertTrue(rm.isError());
-        assertEquals("readOnly host 'kafkaqa01': 'rm' is not in the readOnly allowlist", rm.text());
+        assertEquals("readOnly host 'kafkaqa01': 'rm' is not in the readOnly allowlist", rm.error());
 
-        McpToolResult redirect = exec(tool, "kafkaqa01", "cat /etc/hostname > /tmp/x");
+        McpToolResult<SshExecResult> redirect = exec(tool, "kafkaqa01", "cat /etc/hostname > /tmp/x");
         assertEquals("readOnly host 'kafkaqa01': shell metacharacters (>, <, ;, &, |, backticks, $(...)) "
-                + "are not allowed on a readOnly host", redirect.text());
+                + "are not allowed on a readOnly host", redirect.error());
 
-        McpToolResult pipe = exec(tool, "kafkaqa01", "cat /etc/hostname | wc -l");
-        assertTrue(pipe.text().contains("metacharacters"));
+        McpToolResult<SshExecResult> pipe = exec(tool, "kafkaqa01", "cat /etc/hostname | wc -l");
+        assertTrue(pipe.error().contains("metacharacters"));
         assertTrue(ranArgv.isEmpty());
     }
 
     @Test
     public void timedOutAndTruncatedFlagsArePassedThrough() throws IOException {
-        McpToolResult r = exec(tool(canned(new ExecResult(124, true, 60000, true, "partial", "err"))),
+        McpToolResult<SshExecResult> r = exec(tool(canned(new ExecResult(124, true, 60000, true, "partial", "err"))),
                 "kafkaqa01", "hostname");
-        JsonNode payload = mapper.readTree(r.text());
-        assertEquals(124, payload.path("exit_code").asInt());
-        assertTrue(payload.path("timed_out").asBoolean());
-        assertTrue(payload.path("truncated").asBoolean());
-        assertEquals("partial", payload.path("stdout").asText());
+        SshExecResult payload = r.value();
+        assertEquals(124, payload.exitCode());
+        assertTrue(payload.timedOut());
+        assertTrue(payload.truncated());
+        assertEquals("partial", payload.stdout());
     }
 
     @Test
@@ -188,18 +175,18 @@ public class SshExecToolTest {
         ProcessRunner boom = (argv, timeoutSec, maxOutputBytes) -> {
             throw new IOException("no such binary");
         };
-        McpToolResult r = exec(tool(boom), "kafkaqa01", "hostname");
+        McpToolResult<SshExecResult> r = exec(tool(boom), "kafkaqa01", "hostname");
         assertTrue(r.isError());
-        assertEquals("failed to spawn ssh: no such binary", r.text());
+        assertEquals("failed to spawn ssh: no such binary", r.error());
     }
 
     @Test
     public void missingConfigIsReportedAsToolError() {
-        SshExecTool broken = new SshExecTool(mapper, TestSupport.loader(dir.resolve("absent.json")),
+        SshExecTool broken = new SshExecTool(TestSupport.loader(dir.resolve("absent.json")),
                 cannedOk(), new AuditLogger(mapper));
-        McpToolResult r = exec(broken, "kafkaqa01", "hostname");
+        McpToolResult<SshExecResult> r = exec(broken, "kafkaqa01", "hostname");
         assertTrue(r.isError());
-        assertTrue(r.text(), r.text().startsWith("config not found: "));
+        assertTrue(r.error(), r.error().startsWith("config not found: "));
     }
 
     @Test

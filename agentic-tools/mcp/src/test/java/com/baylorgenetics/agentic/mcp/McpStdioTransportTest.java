@@ -14,13 +14,14 @@ import org.junit.After;
 import org.junit.Test;
 
 import com.baylorgenetics.core.boot.CoreProfile;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 public class McpStdioTransportTest {
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = McpModule.newMapper();
 
     @After
     public void clearProps() {
@@ -28,32 +29,19 @@ public class McpStdioTransportTest {
     }
 
     private McpStdioTransport transport() {
-        McpTool ping = new McpTool() {
-            @Override
-            public String name() {
-                return "ping_tool";
-            }
-
-            @Override
-            public String description() {
-                return "reports pong";
-            }
-
-            @Override
-            public ObjectNode inputSchema(ObjectMapper m) {
-                return JsonSchemaBuilder.object(m).build();
-            }
-
-            @Override
-            public McpToolResult call(JsonNode args) {
-                return McpToolResult.ok("pong");
-            }
+        McpTool<PingArgs, String> ping = new McpTool<>() {
+            @Override public String name() { return "ping_tool"; }
+            @Override public String description() { return "reports pong"; }
+            @Override public TypeReference<PingArgs> argsType() { return new TypeReference<>() {}; }
+            @Override public McpToolResult<String> call(PingArgs args) { return McpToolResult.ok("pong"); }
         };
-        Set<McpTool> tools = new LinkedHashSet<>();
+        Set<McpTool<?, ?>> tools = new LinkedHashSet<>();
         tools.add(ping);
         McpServer server = new McpServer(mapper, McpServerInfo.of("t", "1", ""), tools);
         return new McpStdioTransport(mapper, server);
     }
+
+    private record PingArgs() {}
 
     @Test
     public void servesRequestsAndIgnoresNotifications() throws Exception {
@@ -72,7 +60,7 @@ public class McpStdioTransportTest {
         assertEquals(1, ping.path("id").asInt());
         assertTrue(ping.path("result").isObject());
         assertEquals("ping_tool", mapper.readTree(lines[1]).path("result").path("tools").get(0).path("name").asText());
-        assertEquals("pong",
+        assertEquals("\"pong\"",
                 mapper.readTree(lines[2]).path("result").path("content").get(0).path("text").asText());
     }
 

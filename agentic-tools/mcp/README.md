@@ -8,26 +8,34 @@ a stdio transport and the `~/.baylor-agentic` path helper. Servers such as
 
 | Class | Role |
 |-------|------|
-| `McpTool` | Tool SPI: `name()`, `description()`, `inputSchema(mapper)`, `call(args)` |
-| `McpToolResult` | `ok(text)` / `error(text)` payload for a `tools/call` |
+| `McpTool<A, R>` | Tool SPI: `name()`, `description()`, `argsType()`, `call(A)`, `mutability()`, `guards()` |
+| `McpToolResult<R>` | `ok(value)` / `error(message)` payload for a `tools/call` |
+| `McpArg` | record-component annotation: `description`, `required`, `minimum`, `maximum` |
+| `McpSchema` | derives `inputSchema` from an args record |
+| `Mutability` | `READ_ONLY` / `WRITE` guardrail ceiling |
+| `AccessGuard<A>` | per-request dynamic guardrail (pure arg checks) |
+| `Table` | tabular result primitive for list/query tools |
 | `McpServerInfo` | `initialize` identity, protocol list, instructions (`McpServerInfo.of(...)`) |
 | `McpServer` | `initialize` / `ping` / `tools/list` / `tools/call` dispatch, error codes, notifications |
 | `McpStdioTransport` | newline-delimited JSON-RPC on stdin/stdout (`serve()`), warns if logging goes to stdout |
-| `McpModule` | Dagger module: `ObjectMapper` |
-| `JsonSchemaBuilder` | fluent `inputSchema` builder |
+| `McpModule` | Dagger module: record-friendly `ObjectMapper`, `Mutability` ceiling |
+| `JsonSchemaBuilder` | fluent `inputSchema` builder (string / integer / bool / enum / objectProperty) |
 | `AgenticPaths` | `home()`, `stateDir()` (`~/.baylor-agentic`), `stateFile(name)`, `under(base, setting)`, `slash(path)` |
 
 ## Add a tool
 
-1. Write an `@Singleton` service implementing `McpTool` (Dagger `@Inject` constructor; never `new` it).
-2. Build its schema with `JsonSchemaBuilder.object(mapper)...build()`.
+1. Write a `@Singleton` service implementing `McpTool<A, R>` (Dagger `@Inject`
+   constructor; never `new` it). `A` is the args record, `R` the result record.
+2. Declare args as a record; annotate components with `@McpArg` (description,
+   required, integer bounds) and `@JsonProperty` for non-camelCase wire names. The
+   server derives `inputSchema` from the record.
 3. Contribute both the tool and the server info in the server's Dagger module:
 
 ```java
 @Module
 public class MyServerModule {
     @Provides @IntoSet
-    McpTool myTool(MyTool impl) { return impl; }
+    McpTool<?, ?> myTool(MyTool impl) { return impl; }
 
     @Provides
     McpServerInfo info() { return McpServerInfo.of("my-server", "0.1.0", "how to use me"); }
@@ -37,6 +45,16 @@ public class MyServerModule {
 4. Include `McpModule` + your module in the component; the launcher injects
    `McpStdioTransport` and calls `serve()`. Tool names must be unique — a duplicate
    fails component creation.
+
+### Guardrails
+
+- `mutability()` — `READ_ONLY` or `WRITE` (default `WRITE`). `McpServer` enforces a
+  ceiling (`McpModule` binds `WRITE`); bind `READ_ONLY` to refuse WRITE tools.
+- `guards()` — an `AccessGuard<A>` list run on the deserialized args before `call`.
+  Pure arg checks (GET-only, SELECT-only) live here; stateful checks stay in `call`.
+
+Results are JSON-serialized into `content[0].text` (plus `structuredContent` when the
+negotiated protocol supports it); errors are `isError: true` with a plain message.
 
 ## Stdio rules
 

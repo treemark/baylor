@@ -29,8 +29,34 @@ public final class JsonSchemaBuilder {
         ObjectNode p = properties.putObject(name);
         p.put("type", "integer");
         p.put("description", description);
-        p.put("minimum", minimum);
-        p.put("maximum", maximum);
+        if (minimum != Integer.MIN_VALUE) {
+            p.put("minimum", minimum);
+        }
+        if (maximum != Integer.MAX_VALUE) {
+            p.put("maximum", maximum);
+        }
+        return this;
+    }
+
+    public JsonSchemaBuilder bool(String name, String description) {
+        properties.putObject(name).put("type", "boolean").put("description", description);
+        return this;
+    }
+
+    public JsonSchemaBuilder enumOf(String name, String description, String... values) {
+        ObjectNode p = properties.putObject(name);
+        p.put("type", "string");
+        p.put("description", description);
+        ArrayNode enums = p.putArray("enum");
+        for (String v : values) {
+            enums.add(v);
+        }
+        return this;
+    }
+
+    /** Free-form nested object property (fallback for unsupported arg types). */
+    public JsonSchemaBuilder objectProperty(String name, String description) {
+        properties.putObject(name).put("type", "object").put("description", description);
         return this;
     }
 

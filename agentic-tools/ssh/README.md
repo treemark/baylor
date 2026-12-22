@@ -31,6 +31,9 @@ stderr only.
 | `ssh_list_hosts()` | `{count, hosts:[{alias, hostname, port, user, destination, environment, description, readOnly}]}` |
 | `ssh_exec(host, command, timeout_s)` | JSON `{host, hostname, user, exit_code, timed_out, duration_ms, truncated, stdout, stderr}` |
 
+Guardrails: `ssh_list_hosts` is `Mutability.READ_ONLY`; `ssh_exec` is `Mutability.WRITE`
+with a dynamic readOnly-host guard (the `ReadOnlyGuard` allowlist) applied inside `call`.
+
 Protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` (default `2025-06-18`).
 
 ## Config and runtime
@@ -65,10 +68,12 @@ exit 124/137) and stderr is captured from its own pipe.
 |-------|------|
 | `SshMcpMain` | Entry point: component → `app()` → `core().init()` → `transport().serve()` |
 | `SshMcpComponent` | Dagger component: `SshModule` + `McpModule` + `DroneCoreModule` |
-| `SshModule` | `McpServerInfo`, `@IntoSet` `McpTool` bindings, `ProcessRunner` → `SshExecutor` |
+| `SshModule` | `McpServerInfo`, `@IntoSet` `McpTool<?, ?>` bindings, `ProcessRunner` → `SshExecutor` |
 | `SshMcpApp` | Holds the tools, registers as `LifeCycleListener`, logs readiness |
-| `SshListHostsTool` | `ssh_list_hosts` (`McpTool`) |
-| `SshExecTool` | `ssh_exec` (`McpTool`): timeout clamp, guardrails, audit row |
+| `SshListHostsTool` | `ssh_list_hosts` (`McpTool<SshListHostsArgs, SshListHostsResult>`, `READ_ONLY`) |
+| `SshExecTool` | `ssh_exec` (`McpTool<SshExecArgs, SshExecResult>`): timeout clamp, guardrails, audit row |
+| `SshExecArgs` / `SshExecResult` | typed args/result records (`timeout_s` maps via `@JsonProperty`) |
+| `SshListHostsArgs` / `SshListHostsResult` | empty args + `{count, hosts:[HostRow…]}` result record |
 | `ReadOnlyGuard` | readOnly allowlist, `systemctl`/`journalctl` rules, metachar ban |
 | `SshConfigLoader` | Config path, defaults, `~`/relative expansion (`SshConfig`, `HostEntry`) |
 | `SshCommandBuilder` | argv construction |

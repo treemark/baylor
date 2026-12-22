@@ -21,15 +21,15 @@ public class SshMcpApp implements LifeCycleListener {
 
     private static final Logger log = LoggerFactory.getLogger(SshMcpApp.class);
 
-    private final Set<McpTool> tools;
+    private final Set<McpTool<?, ?>> tools;
 
     @Inject
-    public SshMcpApp(ImplementationRegistry registry, Set<McpTool> tools) {
+    public SshMcpApp(ImplementationRegistry registry, Set<McpTool<?, ?>> tools) {
         this.tools = tools;
         registry.register(this);
     }
 
-    public Set<McpTool> tools() {
+    public Set<McpTool<?, ?>> tools() {
         return tools;
     }
 

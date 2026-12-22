@@ -1,13 +1,17 @@
 package com.baylorgenetics.agentic.mcp;
 
-/** Text payload returned from an MCP {@code tools/call}. */
-public record McpToolResult(String text, boolean isError) {
+/** Payload returned from an MCP {@code tools/call}: either a typed value or an error message. */
+public record McpToolResult<R>(R value, String error) {
 
-    public static McpToolResult ok(String text) {
-        return new McpToolResult(text, false);
+    public static <R> McpToolResult<R> ok(R value) {
+        return new McpToolResult<>(value, null);
     }
 
-    public static McpToolResult error(String text) {
-        return new McpToolResult(text, true);
+    public static <R> McpToolResult<R> error(String error) {
+        return new McpToolResult<>(null, error);
+    }
+
+    public boolean isError() {
+        return error != null;
     }
 }

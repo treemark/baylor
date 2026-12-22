@@ -8,47 +8,59 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.Test;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 public class McpServerTest {
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = McpModule.newMapper();
 
-    private final McpTool echo = new McpTool() {
-        @Override
-        public String name() {
-            return "echo";
-        }
+    private record EchoArgs(String text) {}
+    private record EchoResult(String text) {}
+    private record GuardedArgs(String value) {}
 
-        @Override
-        public String description() {
-            return "echo text";
-        }
-
-        @Override
-        public ObjectNode inputSchema(ObjectMapper m) {
-            return JsonSchemaBuilder.object(m).string("text", "text to echo").required("text").build();
-        }
-
-        @Override
-        public McpToolResult call(JsonNode args) {
-            String text = args.path("text").asText("");
-            return text.isEmpty() ? McpToolResult.error("text required") : McpToolResult.ok(text);
+    private final McpTool<EchoArgs, EchoResult> echo = new McpTool<>() {
+        @Override public String name() { return "echo"; }
+        @Override public String description() { return "echo text"; }
+        @Override public TypeReference<EchoArgs> argsType() { return new TypeReference<>() {}; }
+        @Override public McpToolResult<EchoResult> call(EchoArgs args) {
+            return (args.text() == null || args.text().isEmpty())
+                    ? McpToolResult.error("text required")
+                    : McpToolResult.ok(new EchoResult(args.text()));
         }
     };
 
-    private McpServer server(McpTool... tools) {
-        Set<McpTool> set = new LinkedHashSet<>();
-        for (McpTool t : tools) {
+    private final McpTool<GuardedArgs, String> guarded = new McpTool<>() {
+        @Override public String name() { return "guarded"; }
+        @Override public String description() { return "guarded tool"; }
+        @Override public TypeReference<GuardedArgs> argsType() { return new TypeReference<>() {}; }
+        @Override public McpToolResult<String> call(GuardedArgs args) { return McpToolResult.ok(args.value()); }
+        @Override public List<AccessGuard<GuardedArgs>> guards() {
+            return List.of(a -> "deny".equals(a.value()) ? "value 'deny' is not allowed" : null);
+        }
+    };
+
+    private McpServer server(McpTool<?, ?>... tools) {
+        return new McpServer(mapper, McpServerInfo.of("test-server", "1.0.0", "say hi"), setOf(tools));
+    }
+
+    private McpServer serverReadOnly(McpTool<?, ?>... tools) {
+        return new McpServer(mapper, McpServerInfo.of("test-server", "1.0.0", "say hi"), setOf(tools), Mutability.READ_ONLY);
+    }
+
+    private static Set<McpTool<?, ?>> setOf(McpTool<?, ?>... tools) {
+        Set<McpTool<?, ?>> set = new LinkedHashSet<>();
+        for (McpTool<?, ?> t : tools) {
             set.add(t);
         }
-        return new McpServer(mapper, McpServerInfo.of("test-server", "1.0.0", "say hi"), set);
+        return set;
     }
 
     private JsonNode request(McpServer s, String line) {
@@ -93,14 +105,15 @@ public class McpServerTest {
     }
 
     @Test
-    public void toolsCallWrapsTextPayload() {
+    public void toolsCallWrapsTypedPayload() {
         JsonNode r = request(server(echo),
                 "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
                         + "\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}}}");
         JsonNode result = r.path("result");
         assertFalse(result.path("isError").asBoolean());
         assertEquals("text", result.path("content").get(0).path("type").asText());
-        assertEquals("hi", result.path("content").get(0).path("text").asText());
+        assertEquals("{\"text\":\"hi\"}", result.path("content").get(0).path("text").asText());
+        assertEquals("hi", result.path("structuredContent").path("text").asText());
     }
 
     @Test
@@ -110,6 +123,24 @@ public class McpServerTest {
                         + "\"params\":{\"name\":\"echo\",\"arguments\":{}}}");
         assertTrue(r.path("result").path("isError").asBoolean());
         assertEquals("text required", r.path("result").path("content").get(0).path("text").asText());
+    }
+
+    @Test
+    public void guardRejectsBeforeCall() {
+        JsonNode denied = request(server(guarded),
+                "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"tools/call\","
+                        + "\"params\":{\"name\":\"guarded\",\"arguments\":{\"value\":\"deny\"}}}");
+        assertTrue(denied.path("result").path("isError").asBoolean());
+        assertEquals("value 'deny' is not allowed", denied.path("result").path("content").get(0).path("text").asText());
+    }
+
+    @Test
+    public void writeToolRejectedInReadOnlyMode() {
+        JsonNode r = request(serverReadOnly(echo),
+                "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\","
+                        + "\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}}}");
+        assertTrue(r.path("result").path("isError").asBoolean());
+        assertTrue(r.path("result").path("content").get(0).path("text").asText().contains("requires write access"));
     }
 
     @Test
@@ -147,26 +178,11 @@ public class McpServerTest {
 
     @Test
     public void throwingToolBecomesInternalError() {
-        McpTool boom = new McpTool() {
-            @Override
-            public String name() {
-                return "boom";
-            }
-
-            @Override
-            public String description() {
-                return "always throws";
-            }
-
-            @Override
-            public ObjectNode inputSchema(ObjectMapper m) {
-                return JsonSchemaBuilder.object(m).build();
-            }
-
-            @Override
-            public McpToolResult call(JsonNode args) {
-                throw new IllegalStateException("boom");
-            }
+        McpTool<EchoArgs, EchoResult> boom = new McpTool<>() {
+            @Override public String name() { return "boom"; }
+            @Override public String description() { return "always throws"; }
+            @Override public TypeReference<EchoArgs> argsType() { return new TypeReference<>() {}; }
+            @Override public McpToolResult<EchoResult> call(EchoArgs args) { throw new IllegalStateException("boom"); }
         };
         JsonNode r = request(server(boom),
                 "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"boom\"}}");
@@ -176,26 +192,11 @@ public class McpServerTest {
 
     @Test
     public void duplicateToolNamesRejected() {
-        McpTool sameName = new McpTool() {
-            @Override
-            public String name() {
-                return "echo";
-            }
-
-            @Override
-            public String description() {
-                return "another echo";
-            }
-
-            @Override
-            public ObjectNode inputSchema(ObjectMapper m) {
-                return JsonSchemaBuilder.object(m).build();
-            }
-
-            @Override
-            public McpToolResult call(JsonNode args) {
-                return McpToolResult.ok("");
-            }
+        McpTool<EchoArgs, EchoResult> sameName = new McpTool<>() {
+            @Override public String name() { return "echo"; }
+            @Override public String description() { return "another echo"; }
+            @Override public TypeReference<EchoArgs> argsType() { return new TypeReference<>() {}; }
+            @Override public McpToolResult<EchoResult> call(EchoArgs args) { return McpToolResult.ok(new EchoResult("")); }
         };
         try {
             server(echo, sameName);

@@ -34,13 +34,13 @@ public class SshModule {
 
     @Provides
     @IntoSet
-    McpTool sshListHosts(SshListHostsTool tool) {
+    McpTool<?, ?> sshListHosts(SshListHostsTool tool) {
         return tool;
     }
 
     @Provides
     @IntoSet
-    McpTool sshExec(SshExecTool tool) {
+    McpTool<?, ?> sshExec(SshExecTool tool) {
         return tool;
     }
 }

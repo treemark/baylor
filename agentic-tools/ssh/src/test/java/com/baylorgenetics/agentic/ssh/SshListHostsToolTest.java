@@ -2,6 +2,7 @@ package com.baylorgenetics.agentic.ssh;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.baylorgenetics.agentic.mcp.McpSchema;
 import com.baylorgenetics.agentic.mcp.McpToolResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,7 +29,7 @@ public class SshListHostsToolTest {
     }
 
     private SshListHostsTool tool() {
-        return new SshListHostsTool(mapper, TestSupport.loader(dir.resolve("ssh-hosts.json")));
+        return new SshListHostsTool(TestSupport.loader(dir.resolve("ssh-hosts.json")));
     }
 
     @Test
@@ -35,7 +37,7 @@ public class SshListHostsToolTest {
         SshListHostsTool tool = tool();
         assertEquals("ssh_list_hosts", tool.name());
         assertTrue(tool.description().contains("ssh_exec"));
-        JsonNode schema = tool.inputSchema(mapper);
+        JsonNode schema = McpSchema.from(tool.argsType(), mapper);
         assertEquals("object", schema.path("type").asText());
         assertEquals(0, schema.path("properties").size());
         assertFalse(schema.path("additionalProperties").asBoolean());
@@ -43,30 +45,29 @@ public class SshListHostsToolTest {
 
     @Test
     public void listHostsReportsDestinationsAndNullPort() throws IOException {
-        McpToolResult r = tool().call(mapper.createObjectNode());
-        assertFalse(r.text(), r.isError());
-        JsonNode payload = mapper.readTree(r.text());
-        assertEquals(3, payload.path("count").asInt());
+        McpToolResult<SshListHostsResult> r = tool().call(new SshListHostsArgs());
+        assertFalse(r.isError());
+        SshListHostsResult payload = r.value();
+        assertEquals(3, payload.count());
 
-        JsonNode first = payload.path("hosts").get(0);
-        assertEquals("kafkaqa01", first.path("alias").asText());
-        assertEquals("testuser@10.27.117.54", first.path("destination").asText());
-        assertEquals(22, first.path("port").asInt());
-        assertTrue(first.path("readOnly").asBoolean());
+        SshListHostsResult.HostRow first = payload.hosts().get(0);
+        assertEquals("kafkaqa01", first.alias());
+        assertEquals("testuser@10.27.117.54", first.destination());
+        assertEquals(Integer.valueOf(22), first.port());
+        assertTrue(first.readOnly());
 
-        JsonNode nouser = payload.path("hosts").get(1);
-        assertEquals("nouser", nouser.path("alias").asText());
-        assertEquals("10.27.117.55", nouser.path("destination").asText());
-        assertTrue(nouser.path("port").isNull());
-        assertEquals("", nouser.path("user").asText());
+        SshListHostsResult.HostRow nouser = payload.hosts().get(1);
+        assertEquals("nouser", nouser.alias());
+        assertEquals("10.27.117.55", nouser.destination());
+        assertNull(nouser.port());
+        assertEquals("", nouser.user());
     }
 
     @Test
     public void missingConfigIsReportedAsToolError() throws IOException {
-        SshListHostsTool broken = new SshListHostsTool(mapper,
-                TestSupport.loader(dir.resolve("absent.json")));
-        McpToolResult r = broken.call(mapper.createObjectNode());
+        SshListHostsTool broken = new SshListHostsTool(TestSupport.loader(dir.resolve("absent.json")));
+        McpToolResult<SshListHostsResult> r = broken.call(new SshListHostsArgs());
         assertTrue(r.isError());
-        assertTrue(r.text(), r.text().startsWith("config not found: "));
+        assertTrue(r.error(), r.error().startsWith("config not found: "));
     }
 }

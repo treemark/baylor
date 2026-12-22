@@ -27,19 +27,27 @@ public class McpServer {
 
     private final ObjectMapper mapper;
     private final McpServerInfo info;
-    private final Map<String, McpTool> tools;
+    private final Map<String, McpTool<?, ?>> tools;
+    private final Mutability maxMutability;
+    private volatile String negotiatedProtocol = McpServerInfo.DEFAULT_PROTOCOL;
 
     @Inject
-    public McpServer(ObjectMapper mapper, McpServerInfo info, Set<McpTool> tools) {
+    public McpServer(ObjectMapper mapper, McpServerInfo info, Set<McpTool<?, ?>> tools, Mutability maxMutability) {
         this.mapper = mapper;
         this.info = info;
-        Map<String, McpTool> byName = new LinkedHashMap<>();
-        for (McpTool t : tools) {
+        this.maxMutability = maxMutability;
+        Map<String, McpTool<?, ?>> byName = new LinkedHashMap<>();
+        for (McpTool<?, ?> t : tools) {
             if (byName.put(t.name(), t) != null) {
                 throw new IllegalStateException("duplicate MCP tool name: " + t.name());
             }
         }
         this.tools = Collections.unmodifiableMap(byName);
+    }
+
+    /** Convenience for tests and unrestricted servers (no read-only ceiling). */
+    public McpServer(ObjectMapper mapper, McpServerInfo info, Set<McpTool<?, ?>> tools) {
+        this(mapper, info, tools, Mutability.WRITE);
     }
 
     public McpServerInfo info() {
@@ -96,8 +104,9 @@ public class McpServer {
     }
 
     private ObjectNode initializeResult(JsonNode params) {
+        negotiatedProtocol = info.negotiate(params.path("protocolVersion").asText(""));
         ObjectNode result = mapper.createObjectNode();
-        result.put("protocolVersion", info.negotiate(params.path("protocolVersion").asText("")));
+        result.put("protocolVersion", negotiatedProtocol);
         result.putObject("capabilities").putObject("tools").put("listChanged", false);
         ObjectNode serverInfo = result.putObject("serverInfo");
         serverInfo.put("name", info.name());
@@ -108,33 +117,82 @@ public class McpServer {
 
     private ObjectNode toolsCall(JsonNode params, JsonNode id) {
         String name = params.path("name").asText("");
-        McpTool tool = tools.get(name);
+        McpTool<?, ?> tool = tools.get(name);
         if (tool == null) {
             return rpcError(id, -32602, "unknown tool: " + name);
+        }
+        if (!tool.mutability().within(maxMutability)) {
+            return toolError(id, "tool '" + name + "' requires write access, which is disabled in read-only mode");
         }
         JsonNode args = params.path("arguments");
         if (!args.isObject()) {
             args = mapper.createObjectNode();
         }
-        McpToolResult tr = tool.call(args);
+        Object typed;
+        try {
+            typed = mapper.convertValue(args, mapper.constructType(tool.argsType()));
+        } catch (IllegalArgumentException e) {
+            return toolError(id, "invalid arguments for tool '" + name + "': " + message(e));
+        }
+        for (AccessGuard<?> guard : tool.guards()) {
+            String why = reject(guard, typed);
+            if (why != null) {
+                return toolError(id, why);
+            }
+        }
+        McpToolResult<?> tr = call(tool, typed);
         if (tr == null) {
             tr = McpToolResult.error("tool '" + name + "' returned no result");
         }
         ObjectNode result = mapper.createObjectNode();
         ArrayNode content = result.putArray("content");
-        content.addObject().put("type", "text").put("text", tr.text());
+        if (tr.isError()) {
+            content.addObject().put("type", "text").put("text", tr.error());
+        } else {
+            JsonNode valueNode = mapper.valueToTree(tr.value());
+            content.addObject().put("type", "text").put("text", valueNode.toString());
+            if (supportsStructuredContent()) {
+                result.set("structuredContent", valueNode);
+            }
+        }
         result.put("isError", tr.isError());
         return rpcResult(id, result);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <A, R> McpToolResult<R> call(McpTool<?, ?> tool, Object args) {
+        return ((McpTool<A, R>) tool).call((A) args);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <A> String reject(AccessGuard<?> guard, Object args) {
+        return ((AccessGuard<A>) guard).reject((A) args);
+    }
+
+    private ObjectNode toolError(JsonNode id, String message) {
+        ObjectNode result = mapper.createObjectNode();
+        result.putArray("content").addObject().put("type", "text").put("text", message);
+        result.put("isError", true);
+        return rpcResult(id, result);
+    }
+
+    private boolean supportsStructuredContent() {
+        return negotiatedProtocol.compareTo("2025-03-26") >= 0;
+    }
+
+    private static String message(IllegalArgumentException e) {
+        String m = e.getMessage();
+        return m == null ? e.toString() : m.stripTrailing();
     }
 
     private ObjectNode toolDefs() {
         ObjectNode result = mapper.createObjectNode();
         ArrayNode defs = result.putArray("tools");
-        for (McpTool tool : tools.values()) {
+        for (McpTool<?, ?> tool : tools.values()) {
             ObjectNode def = defs.addObject();
             def.put("name", tool.name());
             def.put("description", tool.description());
-            def.set("inputSchema", tool.inputSchema(mapper));
+            def.set("inputSchema", McpSchema.from(tool.argsType(), mapper));
         }
         return result;
     }

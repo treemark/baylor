@@ -1,20 +1,19 @@
 package com.baylorgenetics.agentic.ssh;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
-import com.baylorgenetics.agentic.mcp.JsonSchemaBuilder;
 import com.baylorgenetics.agentic.mcp.McpTool;
 import com.baylorgenetics.agentic.mcp.McpToolResult;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.baylorgenetics.agentic.mcp.Mutability;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 /** MCP tool {@code ssh_list_hosts}: the allowlisted aliases this agent may reach. */
 @Singleton
-public class SshListHostsTool implements McpTool {
+public class SshListHostsTool implements McpTool<SshListHostsArgs, SshListHostsResult> {
 
     public static final String NAME = "ssh_list_hosts";
 
@@ -24,12 +23,10 @@ public class SshListHostsTool implements McpTool {
                     + "An empty user means ssh picks the login identity itself (from ~/.ssh/config or the local login). "
                     + "Call this before ssh_exec; ssh_exec only accepts these aliases.";
 
-    private final ObjectMapper mapper;
     private final SshConfigLoader loader;
 
     @Inject
-    public SshListHostsTool(ObjectMapper mapper, SshConfigLoader loader) {
-        this.mapper = mapper;
+    public SshListHostsTool(SshConfigLoader loader) {
         this.loader = loader;
     }
 
@@ -44,42 +41,36 @@ public class SshListHostsTool implements McpTool {
     }
 
     @Override
-    public ObjectNode inputSchema(ObjectMapper mapper) {
-        return JsonSchemaBuilder.object(mapper).build();
+    public Mutability mutability() {
+        return Mutability.READ_ONLY;
     }
 
     @Override
-    public McpToolResult call(JsonNode args) {
+    public TypeReference<SshListHostsArgs> argsType() {
+        return new TypeReference<>() {};
+    }
+
+    @Override
+    public McpToolResult<SshListHostsResult> call(SshListHostsArgs args) {
         SshConfig cfg;
         try {
             cfg = loader.load();
         } catch (SshConfigLoader.ConfigException e) {
             return McpToolResult.error(e.getMessage());
         }
-        ArrayNode hosts = mapper.createArrayNode();
+        List<SshListHostsResult.HostRow> hosts = new ArrayList<>();
         for (String alias : cfg.sortedAliases()) {
             HostEntry h = cfg.hosts().get(alias);
-            ObjectNode o = hosts.addObject();
-            o.put("alias", alias);
-            o.put("hostname", h.hostname());
-            if (h.port() != 0) {
-                o.put("port", h.port());
-            } else {
-                o.putNull("port");
-            }
-            o.put("user", h.user());
-            o.put("destination", h.destination());
-            o.put("environment", h.environment());
-            o.put("description", h.description());
-            o.put("readOnly", h.readOnly());
+            hosts.add(new SshListHostsResult.HostRow(
+                    alias,
+                    h.hostname(),
+                    h.port() == 0 ? null : h.port(),
+                    h.user(),
+                    h.destination(),
+                    h.environment(),
+                    h.description(),
+                    h.readOnly()));
         }
-        ObjectNode payload = mapper.createObjectNode();
-        payload.put("count", hosts.size());
-        payload.set("hosts", hosts);
-        try {
-            return McpToolResult.ok(mapper.writeValueAsString(payload));
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("cannot serialize tool result", e);
-        }
+        return McpToolResult.ok(new SshListHostsResult(hosts.size(), hosts));
     }
 }
