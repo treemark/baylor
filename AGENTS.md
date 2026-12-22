@@ -5,6 +5,7 @@
 **Keep text added to markdown files or source file comments brief and concise to conserve tokens**
 **Stop ask the user when unexpected issues arise during ACT mode execution** 
 **When acting on steps defined in a markdown file, stop and update the dev-log between each step and then ask for user feedback**
+**Java on the core framework:** scripts, MCP servers and the servers behind agent skills are written in Java 21 on top of `core/` (see §7). No new Perl/Python/PowerShell/shell tooling.
 **Edit-tool size limit (verified 2026-07-10 in finance project, same IDE/Cline plugin):** the in-IDE `replace_in_file` and `write_to_file` tools silently clip payloads that exceed roughly **16 KB** (confirmed by bisection: 15.4 KB works, 16.6 KB fails, 50 KB truncates mid-line). Above the threshold the tool may report success but leave the file unchanged, or write a partial result ending mid-line. **Workaround:** for any edit that might exceed the threshold, break it into several smaller `replace_in_file` or `write_to_file` calls, each well under 16 KB. `write_to_file` of a full file is the documented fallback when `replace_in_file` fails 3 times in a row on the same edit; the file must still be under 16 KB to avoid the same clipping. **Always read the file back after each call** to verify the write actually took effect.
 **Response-size limit on long plans (observed 2026-08-17, Session 17):** the `plan_mode_respond` (and `attempt_completion`) tools can also be silently truncated mid-bullet if the response is too long. Confirmed concretely when the Session 17 plan was cut off at the second bullet of "Key risks and open questions". **Workaround:** for long plans, end the first `plan_mode_respond` call with a clear "(continued in next message)" marker and issue a follow-up `plan_mode_respond` for the next chunk. Keep each chunk under ~3 KB of prose to stay safely below the threshold.
 These guidelines are for AI agents (and humans) making changes in this repo.
@@ -125,3 +126,12 @@ Every session that makes one or more write operations **must** maintain a progre
 - No explicit deregistration: the registry holds weak references; strong ownership is the lifecycle signal.
 - Gradle plugin ids live under `baylorgenetics.*`; `build-plugin` is wired via `pluginManagement { includeBuild 'build-plugin' }`.
 - Build needs `JAVA_HOME` at JDK 21 (`java` is not on PATH here).
+
+## 7. Tooling language — Java on the core framework
+
+- Scripts, MCP servers and the servers behind agent skills/SKILL.md files are **Java 21 Gradle subprojects built on `:core`**. No new Perl, Python, PowerShell or shell implementations.
+- Use the core conventions: Dagger `@Inject` (never `new` a service), `ImplementationRegistry`/`LifeCycleListener` for startup, SLF4J logging, `CoreThreadPool`/`CoreScheduler` for async work, Lombok where useful, `baylorgenetics.java-conventions`.
+- Keep protocol/transport adapters (stdio JSON-RPC, HTTP) thin; logic belongs in `@Inject` services so it is testable and reusable by both a server and a skill.
+- Shell scripts are bootstrap-only (e.g. `scripts/install-agentic-tools.sh`, which installs the Java artifacts). Do not grow new features into them.
+- Legacy: `agentic-tools/ssh-mcp/` (Perl) is superseded; do not extend it.
+- Known migration debt: `agentic-tools/ssh` is Java 21 but not yet wired to `:core` (standalone because core's BeanShell telnetd and stdout logging would corrupt its JSON-RPC stream) — see `dev-log/agentic-tools/ssh-mcp-server.md`. New tools must not copy that exception.

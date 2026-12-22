@@ -192,3 +192,4 @@ This tight integration with `ImplementationRegistry` is the important architectu
 - **`CoreComponent` is the injection root.** Subproject components should include `DroneCoreModule` in their `@Component(modules = {...})` declaration to inherit core bindings.
 - **Logging:** Use SLF4J (`LoggerFactory.getLogger(...)`) everywhere. Do not use `System.out` or Log4j directly.
 - **Threading:** Submit async work to `CoreThreadPool` via `@Named("coreThreadPool") ExecutorService`. Use `CoreScheduler` for periodic tasks. Do not create raw threads.
+- **Agentic tooling lives on this module:** MCP servers, agent skills and automation scripts are Java subprojects built on `core` (`@Inject` services + `ImplementationRegistry`) — see `AGENTS.md` §7.

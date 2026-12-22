@@ -12,7 +12,12 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 
 ## Rules
 
-- No credentials, keys, or real host lists in this repo. Real config lives in `~/.baylor-agentic/`.
+- **Java on the core framework:** every MCP server and the server side of every skill is a
+  Java 21 Gradle subproject built on `:core` (Dagger `@Inject`, `ImplementationRegistry`,
+  SLF4J) — see `AGENTS.md` §7. No new Perl/shell/Python tools.
+- No credentials or private keys, and no live allowlist config in this repo: that lives in
+  `~/.baylor-agentic/`. A read-only inventory (host names, IPs, roles, verified ports) is
+  allowed and ships in `ssh/src/main/resources/hosts/inventory.json`; it grants no access.
 - Host access is allowlist-only: agents pick an alias, never a hostname.
 - `scripts/install-agentic-tools.sh` installs the skills and seeds `~/.baylor-agentic/`.
 - Session history: `dev-log/agentic-tools/`.

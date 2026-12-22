@@ -12,6 +12,9 @@ operator's own key; no credentials pass through the chat.
 
 1. Call `ssh_list_hosts()` first. Use only the aliases it returns; never guess hostnames
    or attempt to pass a user, IP or port to `ssh_exec`.
+   To identify a system from an IP, hostname or port (broker 9092/9094, Connect 8083/8085,
+   Elasticsearch 9200, Kibana 5601), read the reference catalog
+   `agentic-tools/ssh/src/main/resources/hosts/inventory.json` — it is not an allowlist.
 2. Prefer hosts with `readOnly: true`. Those accept only single-line commands from a
    small allowlist (`ls`, `cat`, `head`, `tail`, `grep`, `wc`, `df`, `du`, `ss`, `ps`,
    `systemctl status|is-active|...`, `journalctl`, ...) and reject `> < ; & |`, backticks

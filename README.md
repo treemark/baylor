@@ -28,6 +28,8 @@ $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 ## Conventions
 
 - Follow `AGENTS.md`: read-before-edit gate, no git state changes without approval.
+- Scripts, MCP servers and agent-skill backends are Java 21 on `:core` (`AGENTS.md` §7);
+  shell scripts are bootstrap-only.
 - Every write session gets a `dev-log/` entry with Summary, next steps, and a Change log table.
 
 ## Status

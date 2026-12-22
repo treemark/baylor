@@ -20,14 +20,20 @@ mkdir -p "$STATE/ssh" "$STATE/audit"
 chmod 700 "$STATE" "$STATE/ssh" "$STATE/audit"
 
 # 2. known_hosts: merge every docs/environments/*/known_hosts.* (dedup, no comments).
+#    CRLF is stripped first: repo files are checked out CRLF on Windows and the
+#    grep dedup below compares whole lines (a trailing \r defeats it).
 kh="$STATE/ssh/known_hosts"
 touch "$kh"
+if [ -s "$kh" ]; then
+  tr -d '\r' < "$kh" | grep -v '^$' | sort -u > "$kh.tmp" || true
+  mv "$kh.tmp" "$kh"
+fi
 for f in "$REPO"/docs/environments/*/known_hosts.*; do
   [ -f "$f" ] || continue
-  while IFS= read -r line; do
+  tr -d '\r' < "$f" | while IFS= read -r line; do
     case "$line" in ''|\#*) continue ;; esac
     grep -qxF "$line" "$kh" || printf '%s\n' "$line" >> "$kh"
-  done < "$f"
+  done
 done
 chmod 600 "$kh"
 say "known_hosts: $(wc -l < "$kh" | tr -d ' ') line(s) -> $kh"

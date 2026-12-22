@@ -77,19 +77,61 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
   captured, audit row written in the temp audit dir).
 - Docs: new `agentic-tools/ssh/README.md`; `agentic-tools/README.md`, root `README.md` updated.
 
+**Session 3 (2026-12-21)** — documented the 24-host Baylor inventory (QA/UAT/Staging/Production:
+12 Kafka brokers, 6 Kafka Connect, 6 Elastic stack) and populated all 24 aliases locally.
+
+- Read-only probes (VPN up): 24/24 reachable on 22, all `OpenSSH_9.6p1 Ubuntu`
+  (`webuat04` on `3ubuntu13.16`, rest `3ubuntu13.20`). Brokers: 9092 + 9094 open, 9093
+  closed. Connect: SQL workers 8083, Postgres/Debezium workers **8085**, Debezium UI 8084,
+  REST reports 4.0.1. Elastic: 9200 (401, security on) + 9300 on all six, Kibana 5601 only on
+  `webqa04`, `webuat04`, `webstg02`, `webprd07`.
+- Two host-key families: `shared` ed25519 on 22 hosts, `webQaUat` on `HOLV-WEBQA04` and
+  `HOLV-WEBUAT04` only.
+- New non-authoritative catalog `agentic-tools/ssh/src/main/resources/hosts/inventory.json`
+  (+ `README.md`): `suggestedAlias`, `name`, `ip`, `env`, `group`, `role`, `openPorts`,
+  `hostKey`, plus `portRoles`/`hostKeys` maps, `"notAnAllowlist": true`. Nothing loads it at
+  runtime; `ssh_exec` stays allowlist-only. `agentic-tools/README.md` rule relaxed accordingly.
+- `docs/environments/`: fixed `qa` (`kafkaqa04` is Kafka Connect, not a broker; added
+  `webqa04`), added `uat/`, `staging/`, `production/` READMEs + `known_hosts.baylor`,
+  refreshed the index. 24 keys total, 22 `shared` + 2 `webQaUat`.
+- Local state: `~/.baylor-agentic/ssh-hosts.json` regenerated from the catalog — 24 aliases,
+  `readOnly: true`, descriptions carrying the verified ports; `kafkaqa04` corrected.
+- Fix in `scripts/install-agentic-tools.sh`: repo files are CRLF on Windows, so `read -r line`
+  kept a trailing `\r` and the `grep -qxF` dedup missed, duplicating the 4 QA broker lines.
+  The script now strips `\r` from source and target and `sort -u`s the existing file.
+- Validation: `:agentic-tools:ssh:installDist` + `:test` green; `hosts/inventory.json` and
+  `hosts/README.md` are inside `ssh.jar`; JSON-RPC smoke through the built server returned
+  `ssh_list_hosts` -> 24 aliases, and `ssh_exec(<alias>, hostname)` for **all 24** returned
+  exit 255 `Permission denied (publickey,password)` with no host-key warning — i.e. transport,
+  known_hosts and identity all resolve; only `ssh-copy-id` is missing. The registered Cline
+  server also reports 24 aliases.
+- Policy (same session, user request): recorded in `AGENTS.md` §7 that scripts, MCP servers
+  and agent-skill backends are Java 21 on `:core` — no new Perl/shell/Python/PowerShell
+  tooling, shell scripts bootstrap-only. Pointers added in `README.md`,
+  `agentic-tools/README.md`, `agentic-tools/ssh-mcp/README.md` (legacy banner),
+  `scripts/README.md`, `core/README.md`. Recorded the one open conflict: `agentic-tools/ssh`
+  is Java 21 but still standalone (no `:core` dependency) because core's BeanShell telnetd and
+  stdout logging would corrupt its JSON-RPC stream; `agentic-tools/ssh/README.md` now labels
+  that as migration debt.
+
 ## Recommended next steps
 
-- User runs `ssh-copy-id -i ~/.ssh/baylor-agent_ed25519.pub <user>@10.27.117.54` (then .55/.56/.57)
-  in Git Bash with VPN up (one password each), then verify `ssh_exec(kafkaqa01, "hostname")`.
-- If the remote login name differs from the local login (`morr`), either add `"user"` to the
-  host entries or add a `Host` block with `User` in `~/.ssh/config`.
-- Reload Cline (IDE restart) and confirm the `baylor-ssh` MCP tools and the `baylor-ssh` skill
-  are discovered.
-- Build/verify the container once Docker Desktop exists.
+- Authorize the agent key per host (user-side, one password each, VPN up):
+  `ssh-copy-id -i ~/.ssh/baylor-agent_ed25519.pub <user>@<ip>`, then re-run
+  `ssh_exec(<alias>, "hostname")` expecting exit 0.
+- If a remote login name differs from the local login (`morr`), add `"user"` to that host
+  entry or a `Host` block with `User` in `~/.ssh/config`.
+- Consider a JUnit check that `inventory.json` stays in sync with `docs/environments/`
+  (`known_hosts.baylor` keys, host counts) — deferred, not in this pass.
+- Optional follow-up: `ssh_lookup_host` (IP/hostname/port -> alias) over the catalog.
+- Align `agentic-tools/ssh` with `:core` (Dagger `@Inject`, `ImplementationRegistry`) while
+  keeping the JSON-RPC stream clean — the one open conflict with `AGENTS.md` §7.
+- Consider a Java `:core` replacement for `scripts/install-agentic-tools.sh` (bootstrap-only today).
 - Session 2, awaiting approval: retire (or keep) the Perl files in `agentic-tools/ssh-mcp/`.
 - Session 2: repoint `baylor-ssh` in `~/.cline/data/settings/cline_mcp_settings.json` to
   `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat` (needs `JAVA_HOME`/`java`), then reload Cline.
 - Session 2: update `scripts/install-agentic-tools.sh` for the Java launcher path.
+- Build/verify the container once Docker Desktop exists.
 
 ## Change log
 
@@ -149,7 +191,33 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
 | `agentic-tools/README.md` | 2026-12-21 17:30 | Added `ssh/` row, marked `ssh-mcp/` legacy |
 | `README.md` | 2026-12-21 17:31 | Build line for `:agentic-tools:ssh`, status update |
 | `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 17:31 | Session 2 summary, next steps, change log rows |
+| `agentic-tools/ssh/src/main/resources/hosts/inventory.json` | 2026-12-21 17:36 | New: 24-host reference catalog (not an allowlist) |
+| `agentic-tools/ssh/src/main/resources/hosts/README.md` | 2026-12-21 17:36 | New: port roles, host-key families, host table |
+| `docs/environments/qa/README.md` | 2026-12-21 17:37 | `kafkaqa04` -> Kafka Connect; added `webqa04`; ports + both host keys |
+| `docs/environments/qa/known_hosts.baylor` | 2026-12-21 17:38 | Added `10.27.117.144` (webQaUat key) |
+| `docs/environments/uat/README.md` | 2026-12-21 17:38 | New: UAT host table + access notes |
+| `docs/environments/uat/known_hosts.baylor` | 2026-12-21 17:38 | New: 5 keys (`.143` webQaUat, rest shared) |
+| `docs/environments/staging/README.md` | 2026-12-21 17:39 | New: Staging host table + 8085 note |
+| `docs/environments/staging/known_hosts.baylor` | 2026-12-21 17:39 | New: 7 shared keys |
+| `docs/environments/production/README.md` | 2026-12-21 17:39 | New: Production host table + 8085 note |
+| `docs/environments/production/known_hosts.baylor` | 2026-12-21 17:39 | New: 7 shared keys |
+| `docs/environments/README.md` | 2026-12-21 17:40 | Index for 4 envs, catalog pointer, host-key split |
+| `agentic-tools/README.md` | 2026-12-21 17:40 | Rule relaxed: read-only inventory allowed, no allowlist |
+| `agentic-tools/ssh/README.md` | 2026-12-21 17:40 | New "Host inventory" section |
+| `agentic-tools/skills/baylor-ssh/SKILL.md` | 2026-12-21 17:40 | Point at catalog for IP/hostname/port identification |
+| `scripts/install-agentic-tools.sh` | 2026-12-21 17:41 | Strip `\r` + `sort -u` so known_hosts dedup works on CRLF checkouts |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 17:43 | Session 3 summary, next steps, change log rows |
+| `AGENTS.md` | 2026-12-21 17:47 | Top-level rule + new §7: tooling is Java 21 on `:core` |
+| `README.md` | 2026-12-21 17:47 | Conventions: Java on `:core`, shell scripts bootstrap-only |
+| `agentic-tools/README.md` | 2026-12-21 17:47 | Rule: MCP servers/skills are Java on `:core` |
+| `agentic-tools/ssh/README.md` | 2026-12-21 17:48 | Labels the missing `:core` dependency as migration debt |
+| `agentic-tools/ssh-mcp/README.md` | 2026-12-21 17:47 | Legacy banner: do not extend, Java on `:core` |
+| `scripts/README.md` | 2026-12-21 17:47 | New automation is Java on `:core`; shell scripts bootstrap-only |
+| `core/README.md` | 2026-12-21 17:47 | Agentic-tooling bullet pointing at `AGENTS.md` §7 |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 17:48 | Policy paragraph, 2 next steps, these change log rows |
 
 Outside the repo (user state, created by the installer): `~/.baylor-agentic/ssh-hosts.json`
-(4 kafkaqa aliases), `~/.baylor-agentic/ssh/known_hosts`, `~/.baylor-agentic/audit/ssh-20261221.jsonl`,
-`~/.ssh/baylor-agent_ed25519(.pub)`, `~/.cline/skills/baylor-ssh/SKILL.md`.
+(24 aliases, all `readOnly: true`, regenerated from `inventory.json` at 17:39),
+`~/.baylor-agentic/ssh/known_hosts` (24 unique LF lines after the installer fix),
+`~/.baylor-agentic/audit/ssh-20261221.jsonl` (24 `hostname` smoke rows + session 1 call),
+`~/.ssh/baylor-agent_ed25519(.pub)`, `~/.cline/skills/baylor-ssh/SKILL.md` (reinstalled 17:42).

@@ -1,5 +1,8 @@
 # baylor-ssh MCP server
 
+**Legacy — superseded by `agentic-tools/ssh` (Java 21). Do not extend.** New agentic tooling
+is Java on `:core` (`AGENTS.md` §7); this Perl copy stays for reference only.
+
 MCP stdio server letting an agent run SSH commands on named Baylor hosts with the
 operator's own key. Perl core modules only (`JSON::PP`, `IPC::Open3`, `IO::Select`).
 

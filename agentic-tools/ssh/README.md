@@ -15,7 +15,9 @@ Launcher for Cline: `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.b
 (use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`.
 
 Standalone on purpose: no `:core` dependency. The core bootstrap starts a BeanShell
-telnetd and logs to stdout, which would corrupt the JSON-RPC stream.
+telnetd and logs to stdout, which would corrupt the JSON-RPC stream. This is known
+migration debt — `AGENTS.md` §7 requires agentic tooling on `:core`; new tools must wire
+into core (keep the transport thin, no stdout logging).
 `src/main/resources/logback.xml` logs to stderr only (root level WARN).
 
 ## Tools
@@ -36,6 +38,14 @@ Protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` (default `2025-06-18`
 - `BAYLOR_SSH_BIN` overrides the ssh binary; else `C:/Program Files/Git/usr/bin/ssh.exe`
   if present, else `ssh` on `PATH`.
 - Identity, guardrails and the audit log work as documented in `../ssh-mcp/README.md`.
+
+## Host inventory
+
+`src/main/resources/hosts/inventory.json` (+ `README.md`) catalogs the 24 known Baylor
+hosts: `suggestedAlias`, `name`, `ip`, `env`, `group`, `role`, `openPorts`, `hostKey`,
+plus a `portRoles` map (8083 SQL Connect, 8085 Postgres/Debezium Connect, 9200 ES, ...).
+**Reference only** — nothing loads it at runtime and it grants no access; `ssh_exec`
+still accepts only aliases from the local config. Human tables: `docs/environments/`.
 
 ## SSH invocation
 

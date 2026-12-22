@@ -1,0 +1,71 @@
+{
+  "kind": "baylor-host-inventory",
+  "schema": 1,
+  "updated": "2026-12-21",
+  "notAnAllowlist": true,
+  "note": "Reference catalog for identifying Baylor systems by suggestedAlias, name, IP, port or role. It grants no access: ssh_exec only accepts aliases present in ~/.baylor-agentic/ssh-hosts.json.",
+  "verified": "2026-12-21 from a VPN-connected laptop: TCP connect, ssh-keyscan -t ed25519, HTTP GET / on Connect and Elasticsearch ports",
+  "access": {
+    "vpnRequired": true,
+    "sshPort": 22,
+    "sshServer": "OpenSSH_9.6p1 Ubuntu",
+    "auth": "publickey or password; the agent key ~/.ssh/baylor-agent_ed25519 must be authorized per host with ssh-copy-id",
+    "hostKeySource": "docs/environments/<env>/known_hosts.baylor, merged into ~/.baylor-agentic/ssh/known_hosts by scripts/install-agentic-tools.sh"
+  },
+  "hostKeys": {
+    "shared": {
+      "type": "ssh-ed25519",
+      "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAINOAha8KjHpuWRFZX05v7MrLCOvAxRcD+gg4/RhRiwW4",
+      "hosts": 22,
+      "note": "Every broker, Connect and staging/production web host"
+    },
+    "webQaUat": {
+      "type": "ssh-ed25519",
+      "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAING9WoBkv7OAgN3+ids+Z/NCP18WSFsjjYlJ8VJ65GRq",
+      "hosts": 2,
+      "note": "HOLV-WEBQA04 and HOLV-WEBUAT04 only; the other Elastic hosts use shared"
+    }
+  },
+  "portRoles": {
+    "22": "SSH",
+    "8083": "Kafka Connect REST 4.0.1 - SQL Connect workers",
+    "8084": "Debezium UI",
+    "8085": "Kafka Connect REST 4.0.1 - Postgres/Debezium Connect workers (NOT 8083)",
+    "9092": "Kafka broker listener (all 12 brokers)",
+    "9094": "Kafka broker second listener (all 12 brokers); 9093 is closed",
+    "9200": "Elasticsearch HTTP (401 Unauthorized: security enabled)",
+    "9300": "Elasticsearch transport",
+    "5601": "Kibana (webqa04, webuat04, webstg02, webprd07 only)"
+  },
+  "groups": {
+    "kafka-brokers": "Kafka brokers (client listeners 9092 and 9094)",
+    "kafka-connect": "Kafka Connect: SQL workers on 8083, Postgres/Debezium workers on 8085, Debezium UI on 8084",
+    "elastic-stack": "Elasticsearch (9200 auth required, 9300 transport) plus Kibana 5601 where present"
+  },
+  "hosts": [
+    { "suggestedAlias": "kafkaqa01", "name": "HOLV-KAFKAQA01", "ip": "10.27.117.54", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaqa02", "name": "HOLV-KAFKAQA02", "ip": "10.27.117.55", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaqa03", "name": "HOLV-KAFKAQA03", "ip": "10.27.117.56", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaqa04", "name": "HOLV-KAFKAQA04", "ip": "10.27.117.57", "env": "qa", "group": "kafka-connect", "role": "Kafka Connect - SQL + Postgres (shared)", "openPorts": [22, 8083, 8084, 8085], "hostKey": "shared" },
+    { "suggestedAlias": "webqa04", "name": "HOLV-WEBQA04", "ip": "10.27.117.144", "env": "qa", "group": "elastic-stack", "role": "Elasticsearch + Kibana", "openPorts": [22, 9200, 9300, 5601], "hostKey": "webQaUat" },
+    { "suggestedAlias": "kafkauat02", "name": "HOLV-KAFKAUAT02", "ip": "10.27.117.125", "env": "uat", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkauat03", "name": "HOLV-KAFKAUAT03", "ip": "10.27.117.126", "env": "uat", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkauat04", "name": "HOLV-KAFKAUAT04", "ip": "10.27.117.127", "env": "uat", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkauat05", "name": "HOLV-KAFKAUAT05", "ip": "10.27.117.128", "env": "uat", "group": "kafka-connect", "role": "Kafka Connect - SQL + Postgres (shared)", "openPorts": [22, 8083, 8084, 8085], "hostKey": "shared" },
+    { "suggestedAlias": "webuat04", "name": "HOLV-WEBUAT04", "ip": "10.27.117.143", "env": "uat", "group": "elastic-stack", "role": "Elasticsearch + Kibana", "openPorts": [22, 9200, 9300, 5601], "hostKey": "webQaUat" },
+    { "suggestedAlias": "kafkastg03", "name": "HOLV-KAFKASTG03", "ip": "10.27.117.61", "env": "staging", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkastg04", "name": "HOLV-KAFKASTG04", "ip": "10.27.117.62", "env": "staging", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkastg05", "name": "HOLV-KAFKASTG05", "ip": "10.27.117.63", "env": "staging", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkastg01", "name": "HOLV-KAFKASTG01", "ip": "10.27.117.165", "env": "staging", "group": "kafka-connect", "role": "Kafka Connect - SQL", "openPorts": [22, 8083, 8084], "hostKey": "shared" },
+    { "suggestedAlias": "kafkastg06", "name": "HOLV-KAFKASTG06", "ip": "10.27.117.64", "env": "staging", "group": "kafka-connect", "role": "Kafka Connect - Postgres (Debezium)", "openPorts": [22, 8084, 8085], "hostKey": "shared" },
+    { "suggestedAlias": "webstg02", "name": "HOLV-WEBSTG02", "ip": "10.27.117.65", "env": "staging", "group": "elastic-stack", "role": "Elasticsearch + Kibana", "openPorts": [22, 9200, 9300, 5601], "hostKey": "shared" },
+    { "suggestedAlias": "webstg03", "name": "HOLV-WEBSTG03", "ip": "10.27.117.66", "env": "staging", "group": "elastic-stack", "role": "Elasticsearch", "openPorts": [22, 9200, 9300], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaprd03", "name": "HOLV-KAFKAPRD03", "ip": "10.27.118.117", "env": "production", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaprd04", "name": "HOLV-KAFKAPRD04", "ip": "10.27.118.118", "env": "production", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaprd05", "name": "HOLV-KAFKAPRD05", "ip": "10.27.118.120", "env": "production", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaprd02", "name": "HOLV-KAFKAPRD02", "ip": "10.27.118.116", "env": "production", "group": "kafka-connect", "role": "Kafka Connect - SQL", "openPorts": [22, 8083, 8084], "hostKey": "shared" },
+    { "suggestedAlias": "kafkaprd06", "name": "HOLV-KAFKAPRD06", "ip": "10.27.118.121", "env": "production", "group": "kafka-connect", "role": "Kafka Connect - Postgres (Debezium)", "openPorts": [22, 8084, 8085], "hostKey": "shared" },
+    { "suggestedAlias": "webprd07", "name": "HOLV-WEBPRD07", "ip": "10.27.118.124", "env": "production", "group": "elastic-stack", "role": "Elasticsearch + Kibana", "openPorts": [22, 9200, 9300, 5601], "hostKey": "shared" },
+    { "suggestedAlias": "webprd08", "name": "HOLV-WEBPRD08", "ip": "10.27.118.125", "env": "production", "group": "elastic-stack", "role": "Elasticsearch", "openPorts": [22, 9200, 9300], "hostKey": "shared" }
+  ]
+}
