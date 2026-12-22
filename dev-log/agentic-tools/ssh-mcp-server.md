@@ -114,6 +114,46 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
   stdout logging would corrupt its JSON-RPC stream; `agentic-tools/ssh/README.md` now labels
   that as migration debt.
 
+**Session 4 (2026-12-22)** — live test of the server per this log.
+
+- Detection: `baylor-ssh` MCP tools are exposed to the agent and answer. Live
+  `ssh_list_hosts` -> 24 aliases; `ssh_exec(kafkaqa01, hostname)` -> exit 255
+  `morr@10.27.117.54: Permission denied (publickey,password)` in 1289 ms, new-day audit file
+  `ssh-20261222.jsonl` written. VPN up, transport/known_hosts/login resolution OK; auth still
+  pending.
+- Found: the registered command was still the legacy Perl server, and `JAVA_HOME` is unset
+  with no `java` on `PATH` here, so the Java launcher needs `env.JAVA_HOME` in the MCP entry.
+  Read-only pre-flight with `JAVA_HOME` set: Java launcher answers `initialize`
+  (`serverInfo baylor-ssh 0.1.0`) and returns the same 24 hosts. Discriminator for which
+  server answers: Perl emits keys alphabetically, Java emits `alias, hostname, port, user,
+  destination, ...`.
+- Step 1: repointed `baylor-ssh` in `cline_mcp_settings.json` to
+  `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat` with `args: []` and
+  `env.JAVA_HOME = C:\Users\morr\.jdks\openjdk-21.0.2`; JSON re-parsed to confirm.
+- Step 2: after the user reloaded Cline, `ssh_list_hosts` came back in Java key order
+  (`alias, hostname, port, user, destination, ...`) with 24 hosts, and an unknown alias gave
+  the Java wording `unknown host alias 'nosuchhost' (call ssh_list_hosts)` — Java server live.
+- Step 3, test A (guardrails, all rejected, `isError: true`, no ssh spawn):
+  `rm -rf /tmp/x` -> `'rm' is not in the readOnly allowlist`; `/usr/bin/rm -rf /tmp/x` ->
+  same (basename normalisation); `cat /etc/hosts | grep localhost` -> metacharacter ban;
+  `systemctl restart kafka` -> `systemctl 'restart' is not allowed`;
+  `journalctl --vacuum-time=1d` -> `journalctl option ... is not allowed`; two-line command ->
+  `multi-line commands are not allowed`; empty command -> `command must be a non-empty
+  string`. Allowed shapes pass the guard and reach ssh: `journalctl -u kafka --since today`
+  and `systemctl --no-pager status kafka` (flag skipped before the subcommand).
+- Step 4, test B (identity/transport): `hostname` on `kafkaqa01`, `webqa04`, `kafkastg03`,
+  `kafkaprd03` -> all exit 255, `morr@<ip>: Permission denied (publickey,password)`, 0.98-1.01 s,
+  `timed_out: false`, no host-key warning (covers qa/staging/production and both host-key
+  families). Confirms: alias allowlist, dest/port, `known_hosts`, key path and local-login
+  resolution all good; only `ssh-copy-id` is outstanding. Note `user: ""` in results while ssh
+  logs in as `morr` — the expected username-agnostic behaviour.
+- Step 5, test D (audit): `ssh-20261222.jsonl` 1 -> 7 lines: the 1 Perl-server probe plus
+  exactly the 6 spawned Java calls; the 7 guard rejections wrote nothing. Row keys
+  (`command`, `stdout_bytes`, `stderr_bytes`, `exit_code`, ...) as documented.
+- Not exercised live (blocked at auth, ~1 s): `timed_out` and the 64 KB `truncated` flag —
+  still only covered by the JUnit `SshExecutorTest`/`FakeSsh` tests. Exit 0 awaits
+  `ssh-copy-id`. Launcher lives under `build/`, so `gradlew clean` removes it.
+
 ## Recommended next steps
 
 - Authorize the agent key per host (user-side, one password each, VPN up):
@@ -128,8 +168,12 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
   keeping the JSON-RPC stream clean — the one open conflict with `AGENTS.md` §7.
 - Consider a Java `:core` replacement for `scripts/install-agentic-tools.sh` (bootstrap-only today).
 - Session 2, awaiting approval: retire (or keep) the Perl files in `agentic-tools/ssh-mcp/`.
-- Session 2: repoint `baylor-ssh` in `~/.cline/data/settings/cline_mcp_settings.json` to
-  `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat` (needs `JAVA_HOME`/`java`), then reload Cline.
+- DONE (Session 4): `baylor-ssh` repointed to the Java launcher `.bat` with `env.JAVA_HOME`,
+  Cline reloaded, tests A/B/D pass.
+- Consider copying `agentic-tools/ssh/build/install/baylor-ssh` to a stable path (e.g.
+  `~/.baylor-agentic/app/`) and pointing Cline there, since `gradlew clean` deletes `build/`.
+- `timed_out` / 64 KB `truncated` still need a live exit-0 host or a temp-config + `BAYLOR_SSH_BIN`
+  run against the built jar.
 - Session 2: update `scripts/install-agentic-tools.sh` for the Java launcher path.
 - Build/verify the container once Docker Desktop exists.
 
@@ -215,6 +259,9 @@ username agnostic. We need a way for the agent to authenticate as the user".)**
 | `scripts/README.md` | 2026-12-21 17:47 | New automation is Java on `:core`; shell scripts bootstrap-only |
 | `core/README.md` | 2026-12-21 17:47 | Agentic-tooling bullet pointing at `AGENTS.md` §7 |
 | `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-21 17:48 | Policy paragraph, 2 next steps, these change log rows |
+| `C:\Users\morr\.cline\data\settings\cline_mcp_settings.json` | 2026-12-22 10:40 | Repointed `baylor-ssh` to the Java launcher (`.bat`) + `env.JAVA_HOME` (outside repo) |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-22 10:40 | Session 4: detection, repoint, awaiting Cline reload |
+| `dev-log/agentic-tools/ssh-mcp-server.md` | 2026-12-22 10:46 | Session 4 results (tests A/B/D), next steps refreshed |
 
 Outside the repo (user state, created by the installer): `~/.baylor-agentic/ssh-hosts.json`
 (24 aliases, all `readOnly: true`, regenerated from `inventory.json` at 17:39),
