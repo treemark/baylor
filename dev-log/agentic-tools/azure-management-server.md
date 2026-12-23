@@ -47,6 +47,24 @@ Workaround: download the MSI directly from `https://aka.ms/installazurecliwindow
 (PowerShell/browser, which use the Windows root store), then `msiexec /i`. Then
 `az login` to establish the "current user's authenticated session".
 
+**TLS trust fix (done 2026-12-23):** `az login` had failed with `CERTIFICATE_VERIFY_FAILED`
+at instance discovery — the CLI's bundled Python (requests 2.33 + certifi, 118 public roots
+only) can't verify the Cisco Secure Access inspection chain, while schannel/browser is fine.
+Fix: `~/.azure/certs/baylor-ca-bundle.pem` = certifi `cacert.pem` + the 4 non-public roots
+from the Windows store (`Cisco Secure Access Root CA`,
+`BaylorGenetics-{AZWV-ADPRD01,BG-NETSEC,HOWV-SECUAT01}-CA`) → 122 certs. User env vars
+`REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` point at it. v2.94.1 honors `REQUESTS_CA_BUNDLE`
+(`core/_debug.py`); MSAL uses `partial(requests.Session().request, verify=None)` so the env
+var applies to the login call; `AZURE_CLI_DISABLE_CONNECTION_VERIFICATION` is the insecure
+fallback only. Recipe: export those 4 store certs as PEM, append to certifi's `cacert.pem`.
+MSI upgrades overwrite certifi; the bundle survives. Needs a new terminal / IDE restart.
+
+Validation: `openssl -CAfile bundle` → `0 (ok)`; 122 certs parse; `az login` →
+`morr@BaylorGenetics.com`, default sub **Azure Subscription Primary**
+(`38794620-e996-47b7-96fb-a4344cbbb5d9`), home tenant `c1200b99-…` (baylorgenetics.com);
+`az account get-access-token --resource https://management.azure.com` and
+`az rest` ARM `/subscriptions` both OK; token cache `~/.azure/msal_token_cache.bin`.
+
 **Planned module layout** — `agentic-tools/azure/` (package
 `com.baylorgenetics.agentic.azure`, launcher `baylor-azure`), mirroring
 `agentic-tools/ssh/`: `AzureMcpMain` / `AzureMcpComponent` / `AzureModule` /
@@ -65,7 +83,11 @@ child-JVM `AzureMcpMainTest`; validate `:agentic-tools:azure:test :installDist`.
 
 ## Recommended next steps
 
-- Finish the `az` CLI install + `az login` (operator-side; blocked on the winget→MSI workaround).
+- ~~`az` CLI install + `az login`~~ — done 2026-12-23 (MSI workaround + TLS trust fix above).
+- `baylor-azure` JVM: launch with `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT
+  -Djavax.net.ssl.trustStore=NUL` (JDK cacerts fails PKIX here) or the ARM `HttpClient` breaks
+  under inspection; `AzCli` subprocesses inherit `REQUESTS_CA_BUNDLE` only from a restarted
+  IDE/terminal — consider propagating it in `ProcessBuilder`.
 - Confirm the three open decisions (defaults recommended): auth = shell to `az`;
   lift shared runner/audit into `mcp`; keep the `confirm` guard for destructive verbs.
 - Implement the module (`settings.gradle` include + module, services, tools, tests).
@@ -79,3 +101,5 @@ child-JVM `AzureMcpMainTest`; validate `:agentic-tools:azure:test :installDist`.
 |------|-----------------|-------------|
 | `dev-log/agentic-tools/azure-management-server.md` | 2026-12-22 14:31 | New: plan for the baylor-azure server |
 | `dev-log/agentic-tools/README.md` | 2026-12-22 14:31 | Added this entry |
+| `C:\Users\morr\.azure\certs\baylor-ca-bundle.pem` | 2026-12-23 10:27 | New (outside repo): certifi + 4 Baylor/Cisco roots CA bundle for the `az` CLI |
+| `dev-log/agentic-tools/azure-management-server.md` | 2026-12-23 10:32 | TLS trust fix, `az login` done, JVM/proxy follow-ons |
