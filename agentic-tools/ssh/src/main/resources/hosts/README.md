@@ -3,7 +3,8 @@
 Reference catalog, **not** an allowlist. `ssh_exec` only accepts aliases from
 `~/.baylor-agentic/ssh-hosts.json`; this catalog grants no access.
 
-`inventory.json` — 24 hosts, verified 2026-12-21 (TCP connect, `ssh-keyscan`, HTTP `GET /`).
+`inventory.json` — 25 hosts, verified 2026-12-21 (TCP connect, `ssh-keyscan`, HTTP `GET /`);
+`webqa02` added 2026-12-28 (`ssh-keyscan`, SSH session, `ss -tln`).
 Per host: `suggestedAlias` (lowercase `HOLV-…` name, e.g. `kafkaqa01`), `name`, `ip`, `env`,
 `group`, `role`, `openPorts`, `hostKey`.
 
@@ -19,8 +20,10 @@ Per host: `suggestedAlias` (lowercase `HOLV-…` name, e.g. `kafkaqa01`), `name`
 | 9200 | Elasticsearch HTTP (401, security enabled) |
 | 9300 | Elasticsearch transport |
 | 5601 | Kibana (`webqa04`, `webuat04`, `webstg02`, `webprd07` only) |
+| 3100 | Loki HTTP push/query (`webqa02` only; Grafana on localhost:3000) |
 
-Host keys: `shared` (22 hosts) and `webQaUat` (`HOLV-WEBQA04`, `HOLV-WEBUAT04` only).
+Host keys: `shared` (22 hosts), `webQaUat` (`HOLV-WEBQA04`, `HOLV-WEBUAT04` only) and
+`webqa02` (`HOLV-WEBQA02` only).
 See `hostKeys` in `inventory.json` and `docs/environments/<env>/known_hosts.baylor`.
 
 ## Hosts
@@ -31,6 +34,7 @@ See `hostKeys` in `inventory.json` and `docs/environments/<env>/known_hosts.bayl
 | QA | `kafkaqa02` | HOLV-KAFKAQA02 | 10.27.117.55 | kafka-brokers | Kafka broker |
 | QA | `kafkaqa03` | HOLV-KAFKAQA03 | 10.27.117.56 | kafka-brokers | Kafka broker |
 | QA | `kafkaqa04` | HOLV-KAFKAQA04 | 10.27.117.57 | kafka-connect | Connect, SQL + Postgres (shared) |
+| QA | `webqa02` | HOLV-WEBQA02 | 10.27.117.15 | monitoring | Loki, Grafana, Prometheus, Alloy; Azure Arc-enabled |
 | QA | `webqa04` | HOLV-WEBQA04 | 10.27.117.144 | elastic-stack | Elasticsearch + Kibana |
 | UAT | `kafkauat02` | HOLV-KAFKAUAT02 | 10.27.117.125 | kafka-brokers | Kafka broker |
 | UAT | `kafkauat03` | HOLV-KAFKAUAT03 | 10.27.117.126 | kafka-brokers | Kafka broker |

@@ -1,10 +1,10 @@
 {
   "kind": "baylor-host-inventory",
   "schema": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-28",
   "notAnAllowlist": true,
   "note": "Reference catalog for identifying Baylor systems by suggestedAlias, name, IP, port or role. It grants no access: ssh_exec only accepts aliases present in ~/.baylor-agentic/ssh-hosts.json.",
-  "verified": "2026-12-21 from a VPN-connected laptop: TCP connect, ssh-keyscan -t ed25519, HTTP GET / on Connect and Elasticsearch ports",
+  "verified": "2026-12-21 from a VPN-connected laptop: TCP connect, ssh-keyscan -t ed25519, HTTP GET / on Connect and Elasticsearch ports; HOLV-WEBQA02 added 2026-12-28 (ssh-keyscan, SSH session, ss -tln)",
   "access": {
     "vpnRequired": true,
     "sshPort": 22,
@@ -24,6 +24,12 @@
       "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAING9WoBkv7OAgN3+ids+Z/NCP18WSFsjjYlJ8VJ65GRq",
       "hosts": 2,
       "note": "HOLV-WEBQA04 and HOLV-WEBUAT04 only; the other Elastic hosts use shared"
+    },
+    "webqa02": {
+      "type": "ssh-ed25519",
+      "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIJdZfQQd56s3Cx4CY7vQPVpSwZeASgRHuZ2+PmYddXSG",
+      "hosts": 1,
+      "note": "HOLV-WEBQA02 only (monitoring + Azure Arc-enabled server)"
     }
   },
   "portRoles": {
@@ -35,18 +41,21 @@
     "9094": "Kafka broker second listener (all 12 brokers); 9093 is closed",
     "9200": "Elasticsearch HTTP (401 Unauthorized: security enabled)",
     "9300": "Elasticsearch transport",
-    "5601": "Kibana (webqa04, webuat04, webstg02, webprd07 only)"
+    "5601": "Kibana (webqa04, webuat04, webstg02, webprd07 only)",
+    "3100": "Loki HTTP push/query (webqa02 only; Grafana on localhost:3000)"
   },
   "groups": {
     "kafka-brokers": "Kafka brokers (client listeners 9092 and 9094)",
     "kafka-connect": "Kafka Connect: SQL workers on 8083, Postgres/Debezium workers on 8085, Debezium UI on 8084",
-    "elastic-stack": "Elasticsearch (9200 auth required, 9300 transport) plus Kibana 5601 where present"
+    "elastic-stack": "Elasticsearch (9200 auth required, 9300 transport) plus Kibana 5601 where present",
+    "monitoring": "Loki, Grafana, Prometheus, Alloy (otel) on webqa02; also an Azure Arc-enabled host"
   },
   "hosts": [
     { "suggestedAlias": "kafkaqa01", "name": "HOLV-KAFKAQA01", "ip": "10.27.117.54", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
     { "suggestedAlias": "kafkaqa02", "name": "HOLV-KAFKAQA02", "ip": "10.27.117.55", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
     { "suggestedAlias": "kafkaqa03", "name": "HOLV-KAFKAQA03", "ip": "10.27.117.56", "env": "qa", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
     { "suggestedAlias": "kafkaqa04", "name": "HOLV-KAFKAQA04", "ip": "10.27.117.57", "env": "qa", "group": "kafka-connect", "role": "Kafka Connect - SQL + Postgres (shared)", "openPorts": [22, 8083, 8084, 8085], "hostKey": "shared" },
+    { "suggestedAlias": "webqa02", "name": "HOLV-WEBQA02", "ip": "10.27.117.15", "env": "qa", "group": "monitoring", "role": "Monitoring: Loki, Grafana, Prometheus, Alloy (+ CEP Tomcat apps); Azure Arc-enabled", "openPorts": [22, 80, 443, 3100], "hostKey": "webqa02" },
     { "suggestedAlias": "webqa04", "name": "HOLV-WEBQA04", "ip": "10.27.117.144", "env": "qa", "group": "elastic-stack", "role": "Elasticsearch + Kibana", "openPorts": [22, 9200, 9300, 5601], "hostKey": "webQaUat" },
     { "suggestedAlias": "kafkauat02", "name": "HOLV-KAFKAUAT02", "ip": "10.27.117.125", "env": "uat", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },
     { "suggestedAlias": "kafkauat03", "name": "HOLV-KAFKAUAT03", "ip": "10.27.117.126", "env": "uat", "group": "kafka-brokers", "role": "Kafka broker", "openPorts": [22, 9092, 9094], "hostKey": "shared" },

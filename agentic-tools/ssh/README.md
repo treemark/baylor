@@ -48,7 +48,7 @@ Protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` (default `2025-06-18`
 
 ## Host inventory
 
-`src/main/resources/hosts/inventory.json` (+ `README.md`) catalogs the 24 known Baylor
+`src/main/resources/hosts/inventory.json` (+ `README.md`) catalogs the 25 known Baylor
 hosts: `suggestedAlias`, `name`, `ip`, `env`, `group`, `role`, `openPorts`, `hostKey`,
 plus a `portRoles` map (8083 SQL Connect, 8085 Postgres/Debezium Connect, 9200 ES, ...).
 **Reference only** — nothing loads it at runtime and it grants no access; `ssh_exec`
