@@ -2,16 +2,30 @@
 
 ## Summary
 
-Requirement shift (2026-12-28): the client hosts must **fetch the broker SCRAM-SHA-512
-credential from Key Vault**, and the organization is standardizing on **Azure Arc** to manage
-on-prem servers. Key Vault remains the system of record; what changes is *who pulls the
-secret* and *how they authenticate* — from the operator/control node (model A) to each
-client/broker host using its Arc system-assigned identity.
+The QA Kafka cluster must authenticate clients over SASL/SCRAM-SHA-512, so only authorized
+clients can connect to the brokers. This document lays out the options for *delivering the
+credential* to the machines that need it, under three constraints that shape every choice:
 
-This file breaks down the options for that host-side pull. It supersedes the pull-at-deploy
-mechanics in `qa-kafka-keyvault-credentials.md`; the vault/RBAC/network prerequisites (K1)
-there still apply. Related: `webqa02-azure-arc-findings.md` (Arc reality on one QA host),
-`qa-kafka-sasl-plan.md` (the SCRAM steps).
+1. **The brokers are secured via SASL.** Clients authenticate to the brokers with a
+   SCRAM-SHA-512 username/password; the brokers verify those credentials (the SCRAM verifiers
+   live in the cluster metadata, not on any client).
+2. **No secrets are stored on the clients or brokers.** The SASL password must not sit on
+   disk, in config files, or in environment files on any host — neither client nor broker.
+3. **Clients fetch the credential from Azure Key Vault via Azure Arc.** Each client host is
+   Azure Arc-enabled with a system-assigned managed identity; it authenticates to Key Vault
+   using that identity and retrieves the SCRAM credential at need, rather than having it
+   provisioned or pushed to it.
+
+These constraints pull in different directions, which is what the rest of this file works
+through: Kafka only resolves `config.providers` (KIP-297) in Connect, so most components
+cannot fetch the password natively at runtime; and the Arc managed-identity token exchange
+must run as root. The options below are the different ways to reconcile "fetch from Key Vault
+via Arc" with "no secret on disk" for each component (brokers, Connect, AKHQ, and other
+clients).
+
+Related context: `qa-kafka-sasl-plan.md` (the SASL rollout steps),
+`qa-kafka-keyvault-credentials.md` (Key Vault as the credential system of record),
+`webqa02-azure-arc-findings.md` (what Arc looks like on the one QA host that has it today).
 
 ## Two facts that shape every option
 
@@ -156,3 +170,4 @@ you that anyway).
 | `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-28 19:48 | New: high-level options breakdown for broker/client credential acquisition (Arc MI host-pull) |
 | `dev-log/secure-qa-kafka/README.md` | 2026-12-28 19:48 | Listed the credential-model options doc |
 | `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-28 19:54 | Added Option 5 (broker-local encrypted + Arc/KV clients); comparison/recommendation/next steps updated |
+| `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-28 20:37 | Rewrote Summary: self-contained goals + constraints (SASL, no secrets on clients/brokers, Arc+KV fetch) for a reader unfamiliar with the work |
