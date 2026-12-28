@@ -135,3 +135,4 @@ Every session that makes one or more write operations **must** maintain a progre
 - Shell scripts are bootstrap-only (e.g. `scripts/install-agentic-tools.sh`, which installs the Java artifacts). Do not grow new features into them.
 - Legacy: `agentic-tools/ssh-mcp/` (Perl) is superseded; do not extend it.
 - MCP servers depend on `:agentic-tools:mcp` (JSON-RPC dispatch, `McpTool` SPI, stdio transport) and launch with the core headless profile plus `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener` — see `agentic-tools/mcp/README.md`. No standalone MCP servers.
+- **Exception — `static-analysis`:** the static code analysis indexer is a standalone **Spring Boot 3 + Hibernate** subproject. It does **not** build on `:core` and does not apply `baylorgenetics.java-conventions`. It is a data/indexing tool, not an MCP server or shell tool. Do not "fix" it back onto `:core`. Its future MCP query server may still build on `:agentic-tools:mcp`.
