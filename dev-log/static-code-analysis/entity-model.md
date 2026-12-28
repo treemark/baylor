@@ -39,6 +39,11 @@ inheritance), so `MethodNode.overridden_method_id` is a self-FK (plus `overridde
 external/unindexed targets). The only remaining edge types are genuinely multi-valued: CALLS,
 IMPLEMENTS, REFERENCES_FIELD, DEPENDS_ON_LIBRARY.
 
+Follow-up (2026-12-28): `CallsEdge`/`DependsOnLibraryEdge` declared `@Index` on `source_id`/
+`target_id`, but under `JOINED` inheritance those columns live on the parent `edge` table, so the
+indexes failed to create on boot. Moved them onto `Edge` (`idx_edge_source`, `idx_edge_target`) and
+removed them from the subclasses; re-boot confirmed 16 tables + 20 non-PK indexes.
+
 ## Recommended next steps
 
 - Boot-context smoke test validating `ddl-auto=update` against the local Postgres (the schema is

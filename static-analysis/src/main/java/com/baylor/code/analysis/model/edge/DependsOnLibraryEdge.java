@@ -4,7 +4,6 @@ import com.baylor.code.analysis.model.EdgeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 /**
@@ -13,10 +12,7 @@ import jakarta.persistence.Table;
  */
 @Entity
 @DiscriminatorValue("DEPENDS_ON_LIBRARY")
-@Table(name = "depends_on_library_edge", indexes = {
-    @Index(name = "idx_dol_source", columnList = "source_id"),
-    @Index(name = "idx_dol_target", columnList = "target_id")
-})
+@Table(name = "depends_on_library_edge")
 public class DependsOnLibraryEdge extends Edge {
 
     private String scope;

@@ -4,7 +4,6 @@ import com.baylor.code.analysis.model.EdgeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 /**
@@ -12,10 +11,7 @@ import jakarta.persistence.Table;
  */
 @Entity
 @DiscriminatorValue("CALLS")
-@Table(name = "calls_edge", indexes = {
-    @Index(name = "idx_calls_source", columnList = "source_id"),
-    @Index(name = "idx_calls_target", columnList = "target_id")
-})
+@Table(name = "calls_edge")
 public class CallsEdge extends Edge {
 
     @Column(name = "call_site_line")

@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorColumn;
 import jakarta.persistence.DiscriminatorType;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Index;
 import jakarta.persistence.Inheritance;
 import jakarta.persistence.InheritanceType;
 import jakarta.persistence.Table;
@@ -22,7 +23,10 @@ import java.util.UUID;
 @Entity
 @Inheritance(strategy = InheritanceType.JOINED)
 @DiscriminatorColumn(name = "edge_type", discriminatorType = DiscriminatorType.STRING)
-@Table(name = "edge")
+@Table(name = "edge", indexes = {
+    @Index(name = "idx_edge_source", columnList = "source_id"),
+    @Index(name = "idx_edge_target", columnList = "target_id")
+})
 public abstract class Edge extends BaseEntity {
 
     @Column(name = "source_id", nullable = false)
