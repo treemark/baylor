@@ -10,7 +10,7 @@ Decisions confirmed (2026-12-28): schema management via Hibernate `ddl-auto=upda
 
 ### Tech stack & exception
 
-- **Spring Boot 3.x + Hibernate** (Spring Data JPA) on **Java 21**, **PostgreSQL**.
+- **Spring Boot 4.2 + Hibernate** (Spring Data JPA) on **Java 21**, **PostgreSQL**.
 - **JavaParser** (`javaparser-core` + `javaparser-symbol-solver-core`, 3.25.10 — already on the build-plugin classpath) for AST parsing and method-call resolution.
 - **SnakeYAML** for repo discovery config.
 - **This is a deliberate exception to `AGENTS.md` §6/§7** (documented there): it does **not** build on `:core` and does **not** apply `baylorgenetics.java-conventions`. It is a standalone data/indexing tool, not an MCP server or shell tool.
@@ -83,6 +83,7 @@ repositories:
 
 - Schema management: Hibernate `ddl-auto=update` for now; Flyway deferred until the model stabilizes.
 - Module placement: `static-analysis` as a subproject of this repo's root Gradle build (`include 'static-analysis'`).
+- Spring Boot **4.2.0** (not 3.x): the root build runs Gradle 9.8.0, and Spring Boot 3.x supports only Gradle 7.6.4+/8.4+; 4.2.0 is the first line that supports Gradle 9.x. Dependency versions come from `io.spring.dependency-management` (1.1.7) importing the Spring Boot BOM.
 
 ## Recommended next steps
 

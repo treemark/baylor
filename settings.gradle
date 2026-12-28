@@ -1,5 +1,9 @@
 pluginManagement {
     includeBuild 'build-plugin'
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
 }
 
 rootProject.name = 'baylor'
@@ -7,3 +11,4 @@ rootProject.name = 'baylor'
 include 'core'
 include 'agentic-tools:mcp'
 include 'agentic-tools:ssh'
+include 'static-analysis'

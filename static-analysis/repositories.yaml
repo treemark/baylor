@@ -1,0 +1,9 @@
+# Repository discovery configuration for the static-analysis indexer.
+# Each entry names a repository to index. The indexer pipeline that consumes
+# this file is not implemented yet; this is a placeholder for that step.
+#
+# Paths are machine-specific and should be adjusted per environment.
+repositories:
+  - name: baylor
+    buildTool: gradle
+    path: /Users/treemark/Development/git-repos/baylor
