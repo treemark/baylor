@@ -119,7 +119,8 @@ username/password credentials for Kafka (SASL).
 - Step 4 Kafka SSL listener: `SSL://:9093`, `ssl.keystore.type=PEM` via `FileConfigProvider` or
   PKCS12; `ssl.client.auth`; keep PLAINTEXT during cutover; public DigiCert root -> no custom
   client truststore.
-- Step 5 SASL (separate session): `SASL_SSL` + SCRAM-SHA-512, AKHQ credentials, ACLs.
+- Step 5 SASL (plan: `dev-log/secure-qa-kafka/qa-kafka-sasl-plan.md`): `SASL_SSL` `:9093` +
+  SCRAM-SHA-512, **one shared credential** across all brokers; ACLs as a follow-on gate.
 - Step 6 kafkaqa02/03/04: cert survey + same drop-in; needs `ssh-copy-id` for the agent key.
 - Still open from Session 1: identify listener on :28081; decide if JMX 9999 / otel 8888 count.
 
@@ -145,6 +146,9 @@ username/password credentials for Kafka (SASL).
 | `dev-log/secure-qa-kafka/qa-kafka-tls-and-auth.md` | 2026-12-23 15:53 | VPN MTU ~1400 diagnosed as cause of 8443 timeout (server TLS correct) |
 | `dev-log/secure-qa-kafka/vpn-mtu-blackhole-kafkaqa01.md` | 2026-12-23 20:21 | New: VPN MTU black-hole diagnosis + evidence for IT |
 | `dev-log/secure-qa-kafka/README.md` | 2026-12-23 20:21 | Listed the MTU diagnosis doc |
+| `dev-log/secure-qa-kafka/qa-kafka-sasl-plan.md` | 2026-12-28 10:34 | New: SASL plan (SCRAM-SHA-512, one shared credential) |
+| `dev-log/secure-qa-kafka/README.md` | 2026-12-28 10:34 | Listed the SASL plan doc |
+| `dev-log/secure-qa-kafka/qa-kafka-tls-and-auth.md` | 2026-12-28 10:34 | Step 5 next-step pointer to the SASL plan |
 
 Outside the repo: `~/.baylor-agentic/audit/ssh-20261222.jsonl` (Session 1) and
 `ssh-20261223.jsonl` (Session 2) — automatic audit rows for the kafkaqa01 read-only calls.
