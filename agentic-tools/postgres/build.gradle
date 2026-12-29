@@ -1,0 +1,23 @@
+plugins {
+    id 'baylorgenetics.java-conventions'
+    id 'application'
+}
+
+dependencies {
+    api project(':agentic-tools:mcp')
+    implementation 'org.postgresql:postgresql:42.7.14'
+}
+
+application {
+    mainClass = 'com.baylorgenetics.agentic.postgres.PostgresMcpMain'
+    applicationName = 'baylor-postgres-mcp'
+    // headless profile: stderr logging, no telnetd shell, no process monitor, daemon threads (JVM
+    // exits on stdin EOF). log.level=warn matches the other servers' root level.
+    // statusListenerClass: core.jar also ships a logback.xml, so logback would print its
+    // "resource occurs multiple times" status dump to stdout and corrupt the protocol stream.
+    applicationDefaultJvmArgs = [
+        '-Dbaylor.core.profile=headless',
+        '-Dbaylor.core.log.level=warn',
+        '-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener'
+    ]
+}

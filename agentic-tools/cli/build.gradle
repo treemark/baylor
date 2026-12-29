@@ -1,0 +1,26 @@
+plugins {
+    id 'baylorgenetics.java-conventions'
+    id 'baylorgenetics.repackage'
+}
+
+dependencies {
+    // Compile against the shared framework only; servers are discovered at runtime via
+    // ServiceLoader from the executable jar's nested classpath.
+    implementation project(':agentic-tools:mcp')
+
+    // Bundled MCP servers (each ships a META-INF/services McpServerLauncher provider).
+    runtimeOnly project(':agentic-tools:ssh')
+    runtimeOnly project(':agentic-tools:postgres')
+}
+
+// Bundle skills as classpath resources under skills/<name>/ (canonical source is ../skills).
+processResources {
+    from('../skills') {
+        into 'skills'
+    }
+}
+
+repackage {
+    mainClass = 'com.baylorgenetics.agentic.cli.BaylorAgenticMain'
+    archiveFileName = 'baylor-agentic-tools.jar'
+}

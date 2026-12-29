@@ -13,7 +13,7 @@ import dagger.multibindings.IntoSet;
 @Module
 public class SshModule {
 
-    public static final String SERVER_NAME = "baylor-ssh";
+    public static final String SERVER_NAME = "baylor-ssh-mcp";
     public static final String SERVER_VERSION = "0.1.0";
 
     static final String INSTRUCTIONS =

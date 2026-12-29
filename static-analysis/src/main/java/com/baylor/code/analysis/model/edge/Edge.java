@@ -1,0 +1,56 @@
+package com.baylor.code.analysis.model.edge;
+
+import com.baylor.code.analysis.model.BaseEntity;
+import com.baylor.code.analysis.model.EdgeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.DiscriminatorColumn;
+import jakarta.persistence.DiscriminatorType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Index;
+import jakarta.persistence.Inheritance;
+import jakarta.persistence.InheritanceType;
+import jakarta.persistence.Table;
+
+import java.util.UUID;
+
+/**
+ * Base of the polymorphic edge hierarchy. An edge is a directional
+ * source-to-target relationship between two {@link com.baylor.code.analysis.model.node.Node}s.
+ * Source/target are stored as plain UUID columns (not {@code @ManyToOne}) so a
+ * load never triggers a polymorphic join across the whole node hierarchy; the
+ * caller resolves the concrete node by {@code id}.
+ */
+@Entity
+@Inheritance(strategy = InheritanceType.JOINED)
+@DiscriminatorColumn(name = "edge_type", discriminatorType = DiscriminatorType.STRING)
+@Table(name = "edge", indexes = {
+    @Index(name = "idx_edge_source", columnList = "source_id"),
+    @Index(name = "idx_edge_target", columnList = "target_id")
+})
+public abstract class Edge extends BaseEntity {
+
+    @Column(name = "source_id", nullable = false)
+    private UUID sourceId;
+
+    @Column(name = "target_id", nullable = false)
+    private UUID targetId;
+
+    /** The discriminator value for this concrete subtype (mirrors {@code edge.edge_type}). */
+    public abstract EdgeType getEdgeType();
+
+    public UUID getSourceId() {
+        return sourceId;
+    }
+
+    public void setSourceId(UUID sourceId) {
+        this.sourceId = sourceId;
+    }
+
+    public UUID getTargetId() {
+        return targetId;
+    }
+
+    public void setTargetId(UUID targetId) {
+        this.targetId = targetId;
+    }
+}

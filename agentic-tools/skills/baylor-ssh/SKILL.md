@@ -1,11 +1,11 @@
 ---
 name: baylor-ssh
-description: Run read-only inspection commands on Baylor servers over SSH with the baylor-ssh MCP server (ssh_list_hosts, ssh_exec). Use for QA/prod host checks such as hostname, disk, services, logs, and config file reads. Requires the baylor-ssh MCP server to be registered and the host alias to exist in ~/.baylor-agentic/ssh-hosts.json.
+description: Run read-only inspection commands on Baylor servers over SSH with the baylor-ssh-mcp MCP server (ssh_list_hosts, ssh_exec). Use for QA/prod host checks such as hostname, disk, services, logs, and config file reads. Requires the baylor-ssh-mcp MCP server to be registered and the host alias to exist in ~/.baylor-agentic/ssh-hosts.json.
 ---
 
 # baylor-ssh
 
-Use the `baylor-ssh` MCP tools to inspect Baylor hosts. The server runs SSH with the
+Use the `baylor-ssh-mcp` MCP tools to inspect Baylor hosts. The server runs SSH with the
 operator's own key; no credentials pass through the chat.
 
 ## Workflow

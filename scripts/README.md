@@ -13,4 +13,4 @@ Reusable automation and helper scripts shared across tasks.
 
 | Script | Purpose |
 |--------|---------|
-| `install-agentic-tools.sh` | Create `~/.baylor-agentic/` (ssh, audit, config), seed `known_hosts`, make the agent SSH key, install Cline skills. Run in Git Bash: `bash scripts/install-agentic-tools.sh` |
+| `install-agentic-tools.sh` | Seed `~/.baylor-agentic/` (ssh, audit, config), `known_hosts`, and the agent SSH key. Client registration (MCP servers + skills) is done by `java -jar ~/.baylor-agentic/baylor-agentic-tools.jar install cline`. Run in Git Bash: `bash scripts/install-agentic-tools.sh` |
