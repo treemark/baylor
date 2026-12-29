@@ -40,6 +40,7 @@ public class IndexingService {
     private final GitInfoService gitInfoService;
     private final ProjectDiscoveryService projectDiscoveryService;
     private final FileIndexer fileIndexer;
+    private final AstIndexingService astIndexingService;
     private final GraphDeleteService graphDeleteService;
     private final RepositoryNodeRepository repositoryNodeRepository;
     private final IndexSourceNodeRepository indexSourceNodeRepository;
@@ -49,6 +50,7 @@ public class IndexingService {
                            GitInfoService gitInfoService,
                            ProjectDiscoveryService projectDiscoveryService,
                            FileIndexer fileIndexer,
+                           AstIndexingService astIndexingService,
                            GraphDeleteService graphDeleteService,
                            RepositoryNodeRepository repositoryNodeRepository,
                            IndexSourceNodeRepository indexSourceNodeRepository,
@@ -57,6 +59,7 @@ public class IndexingService {
         this.gitInfoService = gitInfoService;
         this.projectDiscoveryService = projectDiscoveryService;
         this.fileIndexer = fileIndexer;
+        this.astIndexingService = astIndexingService;
         this.graphDeleteService = graphDeleteService;
         this.repositoryNodeRepository = repositoryNodeRepository;
         this.indexSourceNodeRepository = indexSourceNodeRepository;
@@ -90,10 +93,12 @@ public class IndexingService {
             List<ProjectDiscoveryService.ProjectRef> projects =
                     projectDiscoveryService.discover(indexSourceId, entry, root);
             FileIndexer.FileIndexResult result = fileIndexer.indexAll(root, projects);
+            AstIndexingService.AstStageResult ast = astIndexingService.parseIndexSource(indexSourceId);
             complete(indexSourceId, IndexStatus.COMPLETED, null);
-            log.info("Index complete for '{}': {} files ({} added, {} modified, {} unchanged, {} removed), {} lines, {} file errors",
+            log.info("Index complete for '{}': {} files ({} added, {} modified, {} unchanged, {} removed), {} lines, {} file errors; AST: {} project(s), {} parsed, {} failed, {} project(s) failed",
                     entry.getName(), result.files(), result.added(), result.modified(),
-                    result.unchanged(), result.deleted(), result.lines(), result.errors());
+                    result.unchanged(), result.deleted(), result.lines(), result.errors(),
+                    ast.projects(), ast.filesParsed(), ast.filesFailed(), ast.projectsFailed());
         } catch (Exception e) {
             complete(indexSourceId, IndexStatus.FAILED, e.getMessage());
             log.error("Index failed for '{}': {}", entry.getName(), e.getMessage(), e);

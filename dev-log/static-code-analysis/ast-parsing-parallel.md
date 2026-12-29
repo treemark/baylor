@@ -238,13 +238,11 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 
 ## Recommended next steps
 
-1. `IndexingService` wiring + tests — submit projects to the executor, await futures, run
-   `ReferenceResolver.resolveCrossProject(indexSourceId)` after the barrier, mark COMPLETED/FAILED.
-2. Step 4 (external jar refs): wire `GradleClasspathResolver` into `ReferenceResolver` and
+1. Step 4 (external jar refs): wire `GradleClasspathResolver` into `ReferenceResolver` and
    materialize library-backed `JavaClassNode`s for external superclasses/interfaces (deferred with
    the symbol-solver work).
-3. `CALLS` / `REFERENCES_FIELD` edge extraction in `JavaStructureParser` + their resolution.
-4. Maven dependency enumeration (Gradle-only this pass).
+2. `CALLS` / `REFERENCES_FIELD` edge extraction in `JavaStructureParser` + their resolution.
+3. Maven dependency enumeration (Gradle-only this pass).
 
 ## Change log
 
@@ -293,6 +291,10 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 | `static-analysis/src/test/java/com/baylor/code/analysis/index/GradleClasspathResolverTest.java` | 2026-12-29 16:53 | New: CLASSPATH_JAR marker filtering |
 | `static-analysis/src/test/java/com/baylor/code/analysis/index/ReferenceResolverTest.java` | 2026-12-29 16:53 | New: FQN → id resolution with mocked repos |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 16:53 | Record Step 6 implementation |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/AstIndexingService.java` | 2026-12-29 17:05 | New: orchestrates parallel AST stage (submit/await/barrier + resolveCrossProject) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 17:05 | Wire `AstIndexingService` after `fileIndexer.indexAll`; AST counts in completion log |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/AstIndexingServiceTest.java` | 2026-12-29 17:05 | New: submit/aggregate, failed project, timeout, no-projects skip (4 tests) |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 17:05 | Record Step 7 implementation |
 
 ## Implementation — Step 1: Edge.targetRef (deferred edge target string)
 
@@ -393,6 +395,29 @@ Gradle-cache fallback), and added a new `ReferenceResolver` (steps 3/5), wired i
   materialization and the symbol-solver cross-check are deferred.
 
 `:static-analysis:compileJava` and `:static-analysis:test` green (21 tests).
+
+## Implementation — Step 7: IndexingService wiring (`AstIndexingService`)
+
+Added `index/AstIndexingService` — the orchestrator bridging the parallel AST stage to the
+pipeline. `parseIndexSource(indexSourceId)` loads the index source's projects
+(`ProjectNodeRepository.findByIndexSourceId`), submits one `Callable` per project to the shared
+`indexerExecutor` (wrapping `ProjectParserService.parse`), awaits each `Future<ParseResult>` with a
+30-minute timeout, and converts timeout / execution-failure / interrupt into a failed `ParseResult`
+without aborting siblings. After all futures complete (the barrier), it calls
+`ReferenceResolver.resolveCrossProject(indexSourceId)` once and returns an `AstStageResult`
+(projects / filesParsed / filesFailed / projectsFailed).
+
+`IndexingService` now injects `AstIndexingService` and, after `fileIndexer.indexAll(...)`, runs
+`parseIndexSource(indexSourceId)` and folds the AST counts into the existing completion log before
+marking `COMPLETED`. Per-project failures (compile fail → files stay `PENDING`; parse fail →
+`FAILED`) are tolerated — the snapshot is still `COMPLETED`, matching the "partial failure
+expected" note; an unexpected exception still routes through the existing catch → `FAILED`.
+
+Only scalar `ProjectNode` fields (id/path/buildTool/name) cross to worker threads; no lazy FK is
+touched (verified: `JavaProjectParser`/`GradleDependencyParser`/`JavaStructureParser` read only
+scalars). `AstIndexingServiceTest` (4 tests) covers submission + aggregation, a failed project
+(`ExecutionException`), a timed-out future, and the no-projects skip. `:static-analysis:test` green
+(25 tests).
 
 
 
