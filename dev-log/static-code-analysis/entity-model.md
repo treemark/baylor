@@ -65,6 +65,7 @@ Lambdas, method references, and type-use annotations deferred. See
   inheritance + DB cascade can orphan `node` rows — decide application-managed vs DB cascades
   before writing the reindexing code.
 - Decide whether `JavaClassNode.kind`/`modifiers` stay `String` or become enums.
+- Decide whether `ClassNode.kind`/`modifiers` stay `String` or become enums.
 - Implement the indexer pipeline (repository discovery, JavaParser AST parsing, dependency
   resolution).
 
