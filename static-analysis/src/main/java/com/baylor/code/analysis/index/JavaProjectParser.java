@@ -1,0 +1,126 @@
+package com.baylor.code.analysis.index;
+
+import com.baylor.code.analysis.index.ProjectCompiler.CompileResult;
+import com.baylor.code.analysis.model.node.FileNode;
+import com.baylor.code.analysis.model.node.ProjectNode;
+import com.baylor.code.analysis.repository.FileNodeRepository;
+import com.baylor.code.analysis.repository.ProjectNodeRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Parses a Java {@link ProjectNode} (Gradle or Maven) through the parallel pipeline's per-project
+ * steps: (1) compile + verify output + structural emit; (2) enumerate dependencies; (3) resolve
+ * intra-project FKs/edges; (4) resolve external jar refs. The cross-project/cross-repo pass
+ * (step 5) runs once per index source after all projects finish, in {@code ReferenceResolver}.
+ *
+ * <p>Only scalar {@link ProjectNode} fields (id/path/buildTool/name) are read — this runs on a
+ * worker thread with no open JPA session, so lazy FKs must never be touched.</p>
+ */
+@Component
+public class JavaProjectParser implements ProjectParser {
+
+    private static final Logger log = LoggerFactory.getLogger(JavaProjectParser.class);
+
+    private final ProjectCompilationService compilationService;
+    private final FileNodeRepository fileNodeRepository;
+    private final ProjectNodeRepository projectNodeRepository;
+    private final JavaStructureParser structureParser;
+    private final GradleDependencyParser gradleDependencyParser;
+    private final ReferenceResolver referenceResolver;
+
+    public JavaProjectParser(ProjectCompilationService compilationService,
+                             FileNodeRepository fileNodeRepository,
+                             ProjectNodeRepository projectNodeRepository,
+                             JavaStructureParser structureParser,
+                             GradleDependencyParser gradleDependencyParser,
+                             ReferenceResolver referenceResolver) {
+        this.compilationService = compilationService;
+        this.fileNodeRepository = fileNodeRepository;
+        this.projectNodeRepository = projectNodeRepository;
+        this.structureParser = structureParser;
+        this.gradleDependencyParser = gradleDependencyParser;
+        this.referenceResolver = referenceResolver;
+    }
+
+    @Override
+    public boolean supports(ProjectNode project) {
+        if (project.getBuildTool() != null) {
+            return project.getBuildTool() == ProjectNode.BuildTool.GRADLE
+                    || project.getBuildTool() == ProjectNode.BuildTool.MAVEN;
+        }
+        return Files.isDirectory(Path.of(project.getPath()).resolve("src/main/java"));
+    }
+
+    @Override
+    public ParseResult parse(ProjectNode project) {
+        UUID projectId = project.getId();
+        List<FileNode> pending = fileNodeRepository
+                .findByProjectIdAndAstStatus(projectId, FileNode.AstStatus.PENDING);
+
+        // 1. Nothing pending → already parsed (incremental no-op).
+        if (pending.isEmpty()) {
+            return new ParseResult(projectId, true, 0, 0, null);
+        }
+
+        // 2. Compile gate: failure leaves files PENDING for a later retry.
+        CompileResult compile = compilationService.compile(project);
+        if (!compile.success()) {
+            log.warn("Compile failed (exit {}) for project '{}'; {} file(s) left PENDING",
+                    compile.exitCode(), project.getName(), pending.size());
+            return new ParseResult(projectId, false, 0, 0,
+                    "compile failed (exit " + compile.exitCode() + ")");
+        }
+
+        // 3. Verify compiled output exists.
+        Path compiledOutput = locateCompiledOutput(project);
+        if (!Files.isDirectory(compiledOutput)) {
+            log.warn("Compile succeeded but no output at {} for project '{}'",
+                    compiledOutput, project.getName());
+            return new ParseResult(projectId, false, 0, 0,
+                    "compiled output missing: " + compiledOutput);
+        }
+
+        // 4. Structural emit (step 1), then step 2 (dependencies) and step 3 (intra-project
+        //    resolution). Step 4 (external jar refs) is deferred; step 5 (cross-project) runs once
+        //    per index source after the barrier, in IndexingService.
+        ParseResult result = emitStructure(project, pending);
+        if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
+            gradleDependencyParser.parse(project);
+        }
+        referenceResolver.resolveIntraProject(project.getId());
+        return result;
+    }
+
+    /** Compiled classes root: Gradle {@code build/classes/java/main}, Maven {@code target/classes}. */
+    private Path locateCompiledOutput(ProjectNode project) {
+        Path base = Path.of(project.getPath()).toAbsolutePath().normalize();
+        return project.getBuildTool() == ProjectNode.BuildTool.MAVEN
+                ? base.resolve("target/classes")
+                : base.resolve("build/classes/java/main");
+    }
+
+    /** Structural emit (step 1): parse each PENDING file via {@link JavaStructureParser}. */
+    private ParseResult emitStructure(ProjectNode project, List<FileNode> pending) {
+        Path repoRoot = projectNodeRepository.findIndexSourceRootPathById(project.getId())
+                .map(Path::of)
+                .orElse(Path.of(project.getPath()));
+        int parsed = 0;
+        int failed = 0;
+        for (FileNode file : pending) {
+            Path absolutePath = repoRoot.resolve(file.getPath());
+            if (structureParser.parse(file.getId(), absolutePath)) {
+                parsed++;
+            } else {
+                failed++;
+            }
+        }
+        return new ParseResult(project.getId(), true, parsed, failed, null);
+    }
+}

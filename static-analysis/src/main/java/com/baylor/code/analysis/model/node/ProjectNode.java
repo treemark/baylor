@@ -15,7 +15,7 @@ import org.hibernate.annotations.OnDeleteAction;
     @Index(name = "idx_project_index_source", columnList = "index_source_id"),
     @Index(name = "idx_project_parent", columnList = "parent_id"),
     @Index(name = "idx_project_name", columnList = "name")
-})
+}, uniqueConstraints = @UniqueConstraint(name = "uq_project_index_source_path", columnNames = {"index_source_id", "path"}))
 public class ProjectNode extends Node {
 
     @Column(nullable = false)

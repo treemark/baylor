@@ -1,3 +1,7 @@
+static-analysis:
+  indexer:
+    threads: 4
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/static_analysis
@@ -10,7 +14,7 @@ spring:
       connection-timeout: 30000
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
     show-sql: false
     properties:

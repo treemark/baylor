@@ -44,6 +44,19 @@ Follow-up (2026-12-28): `CallsEdge`/`DependsOnLibraryEdge` declared `@Index` on 
 indexes failed to create on boot. Moved them onto `Edge` (`idx_edge_source`, `idx_edge_target`) and
 removed them from the subclasses; re-boot confirmed 16 tables + 20 non-PK indexes.
 
+Follow-up (2026-12-29): the five Java-specific node subclasses were renamed with a `Java` prefix —
+`ClassNode`→`JavaClassNode`, `MethodNode`→`JavaMethodNode`, `FieldNode`→`JavaFieldNode`,
+`ImportNode`→`JavaImportNode`, `LibraryNode`→`JavaLibraryNode` (tables `java_*_node`, `NodeType` `JAVA_*`).
+Edges stay language-neutral (untyped endpoints, cross-language support). See
+`dev-log/static-code-analysis/rename-java-nodes.md`.
+
+Follow-up (2026-12-29): added three AST-era pieces — annotation *usage* as an `AnnotatesEdge`
+(element → annotation type; member values JSONB; `edge.target_id` relaxed to nullable since
+annotation types are often external, with `annotation_fqn` authoritative), `JavaParameterNode`
+children of `JavaMethodNode`, and `JavaMethodNode.return_type_id` FK → `JavaClassNode` (SET NULL).
+Lambdas, method references, and type-use annotations deferred. See
+`dev-log/static-code-analysis/annotations-parameters-return-type.md`.
+
 ## Recommended next steps
 
 - Boot-context smoke test validating `ddl-auto=update` against the local Postgres (the schema is
@@ -51,6 +64,7 @@ removed them from the subclasses; re-boot confirmed 16 tables + 20 non-PK indexe
 - Review cascade/delete semantics: `@OnDelete(CASCADE)` is on parent/child FKs, but joined-table
   inheritance + DB cascade can orphan `node` rows — decide application-managed vs DB cascades
   before writing the reindexing code.
+- Decide whether `JavaClassNode.kind`/`modifiers` stay `String` or become enums.
 - Decide whether `ClassNode.kind`/`modifiers` stay `String` or become enums.
 - Implement the indexer pipeline (repository discovery, JavaParser AST parsing, dependency
   resolution).
@@ -91,3 +105,5 @@ removed them from the subclasses; re-boot confirmed 16 tables + 20 non-PK indexe
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/EdgeType.java` | 2026-12-28 17:31 | Removed `OVERRIDES` |
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/OverridesEdge.java` | 2026-12-28 17:31 | Deleted (replaced by `MethodNode.overridden_method_id` FK) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 17:31 | Updated MethodNode row, edge table, enums; overrides→FK decision |
+| `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 12:00 | Noted the Java-prefixed node rename (see rename-java-nodes.md) |
+| `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 13:15 | Added annotations-as-edge + parameter node + return-type FK follow-up |
