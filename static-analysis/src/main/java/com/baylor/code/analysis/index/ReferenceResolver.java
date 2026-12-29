@@ -3,30 +3,38 @@ package com.baylor.code.analysis.index;
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
 import com.baylor.code.analysis.model.node.JavaClassNode;
+import com.baylor.code.analysis.model.node.JavaLibraryNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
 import com.baylor.code.analysis.repository.AnnotatesEdgeRepository;
 import com.baylor.code.analysis.repository.ImplementsEdgeRepository;
 import com.baylor.code.analysis.repository.JavaClassNodeRepository;
+import com.baylor.code.analysis.repository.JavaLibraryNodeRepository;
 import com.baylor.code.analysis.repository.JavaMethodNodeRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Resolves the deferred references written by {@link JavaStructureParser} (pipeline steps 3 and
- * 5): {@code superclass_id}, {@code return_type_id}, and the target of {@link ImplementsEdge} /
- * {@link AnnotatesEdge}. Resolution is a DB lookup by FQN — no symbol solver — scoped to a project
- * (intra-project, step 3) or to an index source (cross-project, step 5, after the barrier).
+ * Resolves the deferred references written by {@link JavaStructureParser} (pipeline steps 3, 4
+ * and 5): {@code superclass_id}, {@code return_type_id}, and the target of {@link ImplementsEdge}
+ * / {@link AnnotatesEdge}. Intra-project (step 3) and cross-project (step 5) resolution is a DB
+ * lookup by FQN — no symbol solver — scoped to a project or index source. Step 4
+ * ({@link #resolveExternal}) materializes library-backed {@link JavaClassNode}s for external
+ * superclasses/interfaces by locating the providing JAR on the project's resolved classpath.
  *
- * <p>External (library) targets stay as provenance strings with a null FK in this pass;
- * materializing library-backed {@link JavaClassNode}s is a follow-up tied to the symbol-solver
- * work (deferred). {@code overridden_method_id} is likewise not yet resolved because the
- * structural emitter does not compute override relationships.</p>
+ * <p>External targets that are not in any dependency JAR (JDK classes, unresolvable types) stay
+ * as provenance strings with a null FK. {@code overridden_method_id} is not yet resolved because
+ * the structural emitter does not compute override relationships.</p>
  */
 @Component
 public class ReferenceResolver {
@@ -35,17 +43,26 @@ public class ReferenceResolver {
     private final JavaMethodNodeRepository methodRepository;
     private final ImplementsEdgeRepository implementsRepository;
     private final AnnotatesEdgeRepository annotatesRepository;
+    private final GradleClasspathResolver classpathResolver;
+    private final JavaLibraryNodeService libraryService;
+    private final JavaLibraryNodeRepository libraryRepository;
     private final TransactionTemplate transactionTemplate;
 
     public ReferenceResolver(JavaClassNodeRepository classRepository,
                              JavaMethodNodeRepository methodRepository,
                              ImplementsEdgeRepository implementsRepository,
                              AnnotatesEdgeRepository annotatesRepository,
+                             GradleClasspathResolver classpathResolver,
+                             JavaLibraryNodeService libraryService,
+                             JavaLibraryNodeRepository libraryRepository,
                              TransactionTemplate transactionTemplate) {
         this.classRepository = classRepository;
         this.methodRepository = methodRepository;
         this.implementsRepository = implementsRepository;
         this.annotatesRepository = annotatesRepository;
+        this.classpathResolver = classpathResolver;
+        this.libraryService = libraryService;
+        this.libraryRepository = libraryRepository;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -69,6 +86,94 @@ public class ReferenceResolver {
             resolveImplements(implementsRepository.findUnresolvedByIndexSourceId(indexSourceId), byFqn);
             resolveAnnotations();
         });
+    }
+
+    /** Step 4: resolve remaining external refs (superclass/return type/interface) to library-backed
+     *  {@link JavaClassNode}s, using the project's resolved classpath JARs. */
+    public void resolveExternal(UUID projectId, List<GradleClasspathResolver.ClasspathEntry> classpath) {
+        List<JavaClassNode> superclasses = classRepository.findUnresolvedSuperclassByProjectId(projectId);
+        List<JavaMethodNode> returnTypes = methodRepository.findUnresolvedReturnTypeByProjectId(projectId);
+        List<Object[]> implementsRows = implementsRepository.findUnresolvedByProjectId(projectId);
+
+        // Materialize each external type to a library-backed class node (own committed tx).
+        Map<String, JavaClassNode> resolved = new HashMap<>();
+        for (String fqn : collectFqns(superclasses, returnTypes, implementsRows)) {
+            classpathResolver.findLibrary(fqn, classpath)
+                    .ifPresent(entry -> resolved.put(fqn, materializeLibraryClass(fqn, entry)));
+        }
+
+        transactionTemplate.executeWithoutResult(status -> {
+            for (JavaClassNode c : superclasses) {
+                JavaClassNode target = resolved.get(c.getSuperclassFqn());
+                if (target != null) {
+                    classRepository.getReferenceById(c.getId())
+                            .setSuperclass(classRepository.getReferenceById(target.getId()));
+                }
+            }
+            for (JavaMethodNode m : returnTypes) {
+                JavaClassNode target = resolved.get(m.getReturnTypeFqn());
+                if (target != null) {
+                    methodRepository.getReferenceById(m.getId())
+                            .setReturnType(classRepository.getReferenceById(target.getId()));
+                }
+            }
+            for (Object[] row : implementsRows) {
+                JavaClassNode target = resolved.get((String) row[1]);
+                if (target != null) {
+                    implementsRepository.getReferenceById(asUuid(row[0])).setTargetId(target.getId());
+                }
+            }
+        });
+    }
+
+    private static Set<String> collectFqns(List<JavaClassNode> superclasses, List<JavaMethodNode> returnTypes,
+                                           List<Object[]> implementsRows) {
+        Set<String> fqns = new LinkedHashSet<>();
+        for (JavaClassNode c : superclasses) {
+            if (c.getSuperclassFqn() != null) {
+                fqns.add(c.getSuperclassFqn());
+            }
+        }
+        for (JavaMethodNode m : returnTypes) {
+            if (m.getReturnTypeFqn() != null) {
+                fqns.add(m.getReturnTypeFqn());
+            }
+        }
+        for (Object[] row : implementsRows) {
+            if (row[1] != null) {
+                fqns.add((String) row[1]);
+            }
+        }
+        return fqns;
+    }
+
+    /** Find-or-create a library-backed {@link JavaClassNode} (synchronized; own committed tx; V8-guarded). */
+    private synchronized JavaClassNode materializeLibraryClass(String fqn, GradleClasspathResolver.ClasspathEntry entry) {
+        JavaLibraryNode library = libraryService.findOrCreate(
+                entry.groupId(), entry.artifactId(), entry.version(), entry.version());
+        UUID libraryId = library.getId();
+        Optional<JavaClassNode> existing = classRepository.findByLibraryIdAndFqn(libraryId, fqn);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        try {
+            return transactionTemplate.execute(status -> {
+                JavaClassNode node = new JavaClassNode();
+                node.setLibrary(libraryRepository.getReferenceById(libraryId));
+                node.setFqn(fqn);
+                node.setSimpleName(simpleName(fqn));
+                node.setKind("CLASS");
+                return classRepository.save(node);
+            });
+        } catch (DataIntegrityViolationException e) {
+            // Lost a cross-worker race: the other side committed first.
+            return classRepository.findByLibraryIdAndFqn(libraryId, fqn).orElseThrow(() -> e);
+        }
+    }
+
+    private static String simpleName(String fqn) {
+        int i = fqn.lastIndexOf('.');
+        return i < 0 ? fqn : fqn.substring(i + 1);
     }
 
     private Map<String, JavaClassNode> indexByFqn(List<JavaClassNode> classes) {

@@ -3,21 +3,28 @@ package com.baylor.code.analysis.index;
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
 import com.baylor.code.analysis.model.node.JavaClassNode;
+import com.baylor.code.analysis.model.node.JavaLibraryNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
 import com.baylor.code.analysis.repository.AnnotatesEdgeRepository;
 import com.baylor.code.analysis.repository.ImplementsEdgeRepository;
 import com.baylor.code.analysis.repository.JavaClassNodeRepository;
+import com.baylor.code.analysis.repository.JavaLibraryNodeRepository;
 import com.baylor.code.analysis.repository.JavaMethodNodeRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -62,7 +69,9 @@ class ReferenceResolverTest {
         annotates.setAnnotationFqn("com.Anno");
         when(annotatesRepo.findUnresolved()).thenReturn(List.of(annotates));
 
-        new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo, inlineTx())
+        new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
+                mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
+                mock(JavaLibraryNodeRepository.class), inlineTx())
                 .resolveIntraProject(projectId);
 
         assertSame(base, foo.getSuperclass());
@@ -89,13 +98,65 @@ class ReferenceResolverTest {
         when(classRepo.findByKind("ANNOTATION")).thenReturn(List.of());
         when(annotatesRepo.findUnresolved()).thenReturn(List.of());
 
-        new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo, inlineTx())
+        new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
+                mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
+                mock(JavaLibraryNodeRepository.class), inlineTx())
                 .resolveCrossProject(indexSourceId);
 
         assertSame(base, foo.getSuperclass());
     }
 
-    /** A TransactionTemplate that runs its consumer inline (no real transaction). */
+    @Test
+    void resolveExternalResolvesSuperclassToLibraryBackedNode() {
+        JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
+        JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
+        ImplementsEdgeRepository implementsRepo = mock(ImplementsEdgeRepository.class);
+        AnnotatesEdgeRepository annotatesRepo = mock(AnnotatesEdgeRepository.class);
+        GradleClasspathResolver classpathResolver = mock(GradleClasspathResolver.class);
+        JavaLibraryNodeService libraryService = mock(JavaLibraryNodeService.class);
+        JavaLibraryNodeRepository libraryRepo = mock(JavaLibraryNodeRepository.class);
+        UUID projectId = UUID.randomUUID();
+
+        JavaClassNode source = classNode("com.foo.Bar");
+        source.setSuperclassFqn("com.ext.Base");
+        when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of(source));
+        when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
+        when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+
+        List<GradleClasspathResolver.ClasspathEntry> classpath = List.of();
+        GradleClasspathResolver.ClasspathEntry entry =
+                new GradleClasspathResolver.ClasspathEntry(Path.of("/tmp/ext.jar"), "g", "a", "1.0");
+        when(classpathResolver.findLibrary("com.ext.Base", classpath)).thenReturn(Optional.of(entry));
+
+        JavaLibraryNode library = new JavaLibraryNode();
+        ReflectionTestUtils.setField(library, "id", UUID.randomUUID());
+        when(libraryService.findOrCreate("g", "a", "1.0", "1.0")).thenReturn(library);
+        when(libraryRepo.getReferenceById(library.getId())).thenReturn(library);
+        when(classRepo.findByLibraryIdAndFqn(library.getId(), "com.ext.Base")).thenReturn(Optional.empty());
+
+        AtomicReference<JavaClassNode> saved = new AtomicReference<>();
+        when(classRepo.save(any(JavaClassNode.class))).thenAnswer(inv -> {
+            JavaClassNode node = inv.getArgument(0);
+            ReflectionTestUtils.setField(node, "id", UUID.randomUUID());
+            saved.set(node);
+            return node;
+        });
+        when(classRepo.getReferenceById(any(UUID.class))).thenAnswer(inv -> {
+            UUID id = inv.getArgument(0);
+            return id.equals(source.getId()) ? source : saved.get();
+        });
+
+        ReferenceResolver resolver = new ReferenceResolver(classRepo, methodRepo, implementsRepo,
+                annotatesRepo, classpathResolver, libraryService, libraryRepo, inlineTx());
+
+        resolver.resolveExternal(projectId, classpath);
+
+        assertNotNull(source.getSuperclass());
+        assertEquals("com.ext.Base", source.getSuperclass().getFqn());
+        assertSame(library, source.getSuperclass().getLibrary());
+    }
+
+    /** A TransactionTemplate that runs its consumer/callback inline (no real transaction). */
     private static TransactionTemplate inlineTx() {
         TransactionTemplate tx = mock(TransactionTemplate.class);
         doAnswer(invocation -> {
@@ -104,6 +165,10 @@ class ReferenceResolverTest {
             action.accept(null);
             return null;
         }).when(tx).executeWithoutResult(any());
+        doAnswer(invocation -> {
+            TransactionCallback<?> action = invocation.getArgument(0);
+            return action.doInTransaction(null);
+        }).when(tx).execute(org.mockito.ArgumentMatchers.<TransactionCallback<?>>any());
         return tx;
     }
 

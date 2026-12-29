@@ -13,18 +13,21 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarFile;
 
 /**
- * Resolves the runtime classpath (dependency JARs) for a Gradle project via a temp init-script
- * that prints one {@code CLASSPATH_JAR:<path>} line per resolved artifact. Port of omega's
- * {@code GradleClasspathResolver}, minus the "scan the global Gradle cache" fallback (dropped —
- * when project-specific resolution fails, type resolution simply falls back to JDK/source).
+ * Resolves the runtime classpath (dependency JARs + their Maven coordinates) for a Gradle project
+ * via a temp init-script that prints one {@code CLASSPATH_ENTRY:<group>::<artifact>::<version>::
+ * <path>} line per resolved artifact. Port of omega's {@code GradleClasspathResolver}, minus the
+ * "scan the global Gradle cache" fallback (dropped — when project-specific resolution fails, type
+ * resolution simply falls back to JDK/source). Also locates which classpath JAR provides a given
+ * class FQN ({@link #findLibrary}), feeding step 4's external-reference resolution.
  *
  * <p>Results are cached per Gradle colon path in a {@link ConcurrentHashMap} because project
- * workers run in parallel. Used by the (deferred) external-reference resolution step; delivered
- * and unit-tested here so step 4 has a jar-path source.</p>
+ * workers run in parallel.</p>
  */
 @Component
 public class GradleClasspathResolver {
@@ -32,36 +35,39 @@ public class GradleClasspathResolver {
     private static final Logger log = LoggerFactory.getLogger(GradleClasspathResolver.class);
 
     private static final int TIMEOUT_SECONDS = 120;
-    private static final String MARKER = "CLASSPATH_JAR:";
+    private static final String MARKER = "CLASSPATH_ENTRY:";
 
-    private final Map<String, List<Path>> cache = new ConcurrentHashMap<>();
+    private final Map<String, List<ClasspathEntry>> cache = new ConcurrentHashMap<>();
 
-    /** Returns the resolved JAR paths for {@code colonPath} (e.g. {@code ":sub:a"}), or empty on failure. */
-    public List<Path> getClasspath(Path buildRoot, String colonPath) {
+    /** A resolved classpath artifact: its JAR file plus Maven coordinates. */
+    public record ClasspathEntry(Path jar, String groupId, String artifactId, String version) {}
+
+    /** Returns the resolved classpath entries for {@code colonPath} (e.g. {@code ":sub:a"}), or empty on failure. */
+    public List<ClasspathEntry> getClasspath(Path buildRoot, String colonPath) {
         return cache.computeIfAbsent(colonPath, key -> resolve(buildRoot, key));
     }
 
-    private List<Path> resolve(Path buildRoot, String colonPath) {
-        List<Path> jars = new ArrayList<>();
+    private List<ClasspathEntry> resolve(Path buildRoot, String colonPath) {
+        List<ClasspathEntry> entries = new ArrayList<>();
         Path initScript;
         try {
             initScript = writeInitScript();
         } catch (IOException e) {
             log.warn("Could not write classpath init script: {}", e.getMessage());
-            return jars;
+            return entries;
         }
 
         for (String configuration : List.of("compileClasspath", "runtimeClasspath")) {
-            jars.addAll(runGradleClasspath(buildRoot, colonPath, configuration, initScript));
-            if (!jars.isEmpty()) {
+            entries.addAll(runGradleClasspath(buildRoot, colonPath, configuration, initScript));
+            if (!entries.isEmpty()) {
                 break;
             }
         }
-        log.info("Resolved {} JAR(s) for Gradle project {}", jars.size(), colonPath);
-        return jars;
+        log.info("Resolved {} classpath JAR(s) for Gradle project {}", entries.size(), colonPath);
+        return entries;
     }
 
-    private List<Path> runGradleClasspath(Path buildRoot, String colonPath, String configuration, Path initScript) {
+    private List<ClasspathEntry> runGradleClasspath(Path buildRoot, String colonPath, String configuration, Path initScript) {
         String taskName = colonPath.isEmpty()
                 ? ":printClasspath_" + configuration
                 : colonPath + ":printClasspath_" + configuration;
@@ -93,18 +99,45 @@ public class GradleClasspathResolver {
         return parseClasspathOutput(lines);
     }
 
-    /** Filters {@code CLASSPATH_JAR:} marker lines to existing JAR paths (package-private for tests). */
-    static List<Path> parseClasspathOutput(List<String> lines) {
-        List<Path> jars = new ArrayList<>();
+    /** Parses {@code CLASSPATH_ENTRY:} marker lines to existing JAR entries (package-private for tests). */
+    static List<ClasspathEntry> parseClasspathOutput(List<String> lines) {
+        List<ClasspathEntry> entries = new ArrayList<>();
         for (String line : lines) {
-            if (line.startsWith(MARKER)) {
-                Path jar = Path.of(line.substring(MARKER.length()).trim());
-                if (Files.exists(jar)) {
-                    jars.add(jar);
-                }
+            if (!line.startsWith(MARKER)) {
+                continue;
+            }
+            String[] parts = line.substring(MARKER.length()).split("::", 4);
+            if (parts.length < 4) {
+                continue;
+            }
+            Path jar = Path.of(parts[3].trim());
+            if (Files.exists(jar)) {
+                entries.add(new ClasspathEntry(jar, parts[0], parts[1], parts[2]));
             }
         }
-        return jars;
+        return entries;
+    }
+
+    /** Returns the first classpath entry whose JAR contains {@code fqn} as a class file, else empty. */
+    public Optional<ClasspathEntry> findLibrary(String fqn, List<ClasspathEntry> entries) {
+        String classEntry = fqn.replace('.', '/') + ".class";
+        for (ClasspathEntry entry : entries) {
+            if (containsClass(entry.jar(), classEntry)) {
+                return Optional.of(entry);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean containsClass(Path jar, String classEntry) {
+        if (!Files.isRegularFile(jar)) {
+            return false;
+        }
+        try (JarFile jf = new JarFile(jar.toFile())) {
+            return jf.getJarEntry(classEntry) != null;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private Path writeInitScript() throws IOException {
@@ -119,7 +152,11 @@ public class GradleClasspathResolver {
                                 if (config != null && config.isCanBeResolved()) {
                                     try {
                                         config.resolvedConfiguration.resolvedArtifacts.each { artifact ->
-                                            println "CLASSPATH_JAR:${artifact.file.absolutePath}"
+                                            def mv = artifact.moduleVersion
+                                            if (mv != null) {
+                                                def id = mv.id
+                                                println "CLASSPATH_ENTRY:${id.group}::${id.name}::${id.version ?: ''}::${artifact.file.absolutePath}"
+                                            }
                                         }
                                     } catch (Exception e) {
                                         logger.debug("Could not resolve ${configName}: ${e.message}")

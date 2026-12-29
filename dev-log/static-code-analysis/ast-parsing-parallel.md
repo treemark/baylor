@@ -238,11 +238,11 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 
 ## Recommended next steps
 
-1. Step 4 (external jar refs): wire `GradleClasspathResolver` into `ReferenceResolver` and
-   materialize library-backed `JavaClassNode`s for external superclasses/interfaces (deferred with
-   the symbol-solver work).
-2. `CALLS` / `REFERENCES_FIELD` edge extraction in `JavaStructureParser` + their resolution.
-3. Maven dependency enumeration (Gradle-only this pass).
+1. Maven dependency enumeration (Gradle-only this pass).
+2. External annotations + JDK superclasses: materialize external annotation types and JDK-only
+   classes as library-backed nodes.
+3. CALLS / REFERENCES_FIELD target resolution (`target_ref` → method/field node id) and the
+   symbol-solver cross-check of source-derived FQNs — deferred pending symbol-solver work.
 
 ## Change log
 
@@ -295,6 +295,19 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 17:05 | Wire `AstIndexingService` after `fileIndexer.indexAll`; AST counts in completion log |
 | `static-analysis/src/test/java/com/baylor/code/analysis/index/AstIndexingServiceTest.java` | 2026-12-29 17:05 | New: submit/aggregate, failed project, timeout, no-projects skip (4 tests) |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 17:05 | Record Step 7 implementation |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GradleClasspathResolver.java` | 2026-12-29 17:31 | Emit Maven coordinates (`ClasspathEntry`) + `findLibrary` jar lookup |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ReferenceResolver.java` | 2026-12-29 17:31 | Add step 4 `resolveExternal` + library-backed class materialization |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaClassNodeRepository.java` | 2026-12-29 17:31 | Add `findByLibraryIdAndFqn` dedupe query |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaProjectParser.java` | 2026-12-29 17:31 | Wire step 4 (classpath + `resolveExternal`) |
+| `static-analysis/src/main/resources/db/migration/V8__library_class_unique.sql` | 2026-12-29 17:31 | New: partial unique index on (library_id, fqn) for library-backed class dedupe |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/GradleClasspathResolverTest.java` | 2026-12-29 17:31 | Update for `CLASSPATH_ENTRY` format; add `findLibrary` jar test |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/ReferenceResolverTest.java` | 2026-12-29 17:31 | Add `resolveExternal` test; extend inline tx for `execute` |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 17:31 | Record Step 8 implementation |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/CallsEdgeRepository.java` | 2026-12-29 17:39 | New: `JpaRepository` for `CallsEdge` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/ReferencesFieldEdgeRepository.java` | 2026-12-29 17:39 | New: `JpaRepository` for `ReferencesFieldEdge` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaStructureParser.java` | 2026-12-29 17:39 | Emit `CallsEdge` (MethodCallExpr) + `ReferencesFieldEdge` (FieldAccessExpr) from method/ctor bodies |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/JavaStructureParserTest.java` | 2026-12-29 17:39 | New: call/field-ref extraction tests (2) |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 17:39 | Record Step 9 implementation |
 
 ## Implementation — Step 1: Edge.targetRef (deferred edge target string)
 
@@ -418,6 +431,43 @@ touched (verified: `JavaProjectParser`/`GradleDependencyParser`/`JavaStructurePa
 scalars). `AstIndexingServiceTest` (4 tests) covers submission + aggregation, a failed project
 (`ExecutionException`), a timed-out future, and the no-projects skip. `:static-analysis:test` green
 (25 tests).
+
+## Implementation — Step 8: external jar refs (step 4)
+
+Wired `GradleClasspathResolver` into `ReferenceResolver` and added external-reference
+materialization. `GradleClasspathResolver` now emits Maven coordinates per resolved artifact
+(`CLASSPATH_ENTRY:<group>::<artifact>::<version>::<path>`) as a `ClasspathEntry` record and gains
+`findLibrary(fqn, entries)` — a JAR-entry scan that locates the classpath JAR providing a class
+FQN. `ReferenceResolver.resolveExternal(projectId, classpath)` (step 4) runs per project after
+step 3: it collects the project's unresolved superclass / return-type / implemented-interface FQNs,
+finds the providing JAR, materializes a library-backed `JavaClassNode` (find-or-create via
+`findByLibraryIdAndFqn`, `synchronized` + own committed tx + V8 unique-index retry), and sets the
+FKs (`superclass_id` / `return_type_id` / `ImplementsEdge.target_id`). `JavaProjectParser` now
+calls it for Gradle projects. V8 adds a partial unique index on `(library_id, fqn) WHERE
+library_id IS NOT NULL` so parallel workers can't create duplicate external class nodes.
+
+Deferred (unchanged): external annotation types, JDK-only superclasses (no jar → left null), and
+the symbol-solver cross-check of source-derived FQNs. External class `kind` is a best-effort
+`"CLASS"` placeholder (interface detection via bytecode is not implemented).
+
+Also removed five stale node files left behind by a bad merge that re-introduced the pre-rename
+classes (`ClassNode`/`MethodNode`/`FieldNode`/`ImportNode`/`LibraryNode`), which referenced removed
+`NodeType` constants and broke `compileJava`. `:static-analysis:test` green (27 tests).
+
+## Implementation — Step 9: CALLS / REFERENCES_FIELD extraction
+
+Added `CallsEdgeRepository` and `ReferencesFieldEdgeRepository` and extended `JavaStructureParser`
+to emit both edge types from method and constructor bodies. `extractCalls(body)` walks a
+`BlockStmt` for `MethodCallExpr` and records a best-effort `target_ref` (scope-qualified name, e.g.
+`System.out.println` or `helper`) plus `call_site_line` and `argument_count`. `extractFieldRefs`
+walks for `FieldAccessExpr` and records a scope-qualified field reference (e.g. `this.count`). Both
+emit with `target_id` null — resolution to the target method/field node id is deferred.
+
+Scope is deliberately best-effort and symbol-solver-free: only explicit `FieldAccessExpr` nodes are
+captured (bare `NameExpr` reads/writes are ambiguous between fields and locals, so they are
+skipped); call/field targets are source-level strings, not resolved FQNs. Resolving `target_ref` →
+a `JavaMethodNode`/`JavaFieldNode` id needs type information and is deferred with the symbol-solver
+work (recommended next step 3). `:static-analysis:test` green (29 tests).
 
 
 

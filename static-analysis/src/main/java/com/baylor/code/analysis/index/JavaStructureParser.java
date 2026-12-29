@@ -1,7 +1,9 @@
 package com.baylor.code.analysis.index;
 
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
+import com.baylor.code.analysis.model.edge.CallsEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
+import com.baylor.code.analysis.model.edge.ReferencesFieldEdge;
 import com.baylor.code.analysis.model.node.FileNode;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import com.baylor.code.analysis.model.node.JavaFieldNode;
@@ -9,6 +11,7 @@ import com.baylor.code.analysis.model.node.JavaImportNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
 import com.baylor.code.analysis.model.node.JavaParameterNode;
 import com.baylor.code.analysis.repository.AnnotatesEdgeRepository;
+import com.baylor.code.analysis.repository.CallsEdgeRepository;
 import com.baylor.code.analysis.repository.FileNodeRepository;
 import com.baylor.code.analysis.repository.ImplementsEdgeRepository;
 import com.baylor.code.analysis.repository.JavaClassNodeRepository;
@@ -16,6 +19,7 @@ import com.baylor.code.analysis.repository.JavaFieldNodeRepository;
 import com.baylor.code.analysis.repository.JavaImportNodeRepository;
 import com.baylor.code.analysis.repository.JavaMethodNodeRepository;
 import com.baylor.code.analysis.repository.JavaParameterNodeRepository;
+import com.baylor.code.analysis.repository.ReferencesFieldEdgeRepository;
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
@@ -25,6 +29,7 @@ import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
+import com.github.javaparser.ast.stmt.BlockStmt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -73,6 +78,8 @@ public class JavaStructureParser {
     private final JavaImportNodeRepository importRepository;
     private final AnnotatesEdgeRepository annotatesRepository;
     private final ImplementsEdgeRepository implementsRepository;
+    private final CallsEdgeRepository callsRepository;
+    private final ReferencesFieldEdgeRepository referencesFieldRepository;
     private final FileNodeRepository fileNodeRepository;
     private final TransactionTemplate transactionTemplate;
 
@@ -83,6 +90,8 @@ public class JavaStructureParser {
                                JavaImportNodeRepository importRepository,
                                AnnotatesEdgeRepository annotatesRepository,
                                ImplementsEdgeRepository implementsRepository,
+                               CallsEdgeRepository callsRepository,
+                               ReferencesFieldEdgeRepository referencesFieldRepository,
                                FileNodeRepository fileNodeRepository,
                                TransactionTemplate transactionTemplate) {
         this.classRepository = classRepository;
@@ -92,6 +101,8 @@ public class JavaStructureParser {
         this.importRepository = importRepository;
         this.annotatesRepository = annotatesRepository;
         this.implementsRepository = implementsRepository;
+        this.callsRepository = callsRepository;
+        this.referencesFieldRepository = referencesFieldRepository;
         this.fileNodeRepository = fileNodeRepository;
         this.transactionTemplate = transactionTemplate;
     }
@@ -170,6 +181,12 @@ public class JavaStructureParser {
                     for (AnnotationUsage a : m.annotations) {
                         annotatesRepository.save(annotatesEdge(m.node.getId(), a));
                     }
+                    for (CallEmission call : m.calls) {
+                        callsRepository.save(callsEdge(m.node.getId(), call));
+                    }
+                    for (String ref : m.fieldRefs) {
+                        referencesFieldRepository.save(referencesFieldEdge(m.node.getId(), ref));
+                    }
                     for (ParameterEmission p : m.parameters) {
                         p.node.setMethod(m.node);
                         parameterRepository.save(p.node);
@@ -203,6 +220,22 @@ public class JavaStructureParser {
         ImplementsEdge edge = new ImplementsEdge();
         edge.setSourceId(sourceId);
         edge.setTargetRef(interfaceFqn);
+        return edge;
+    }
+
+    private CallsEdge callsEdge(UUID sourceId, CallEmission call) {
+        CallsEdge edge = new CallsEdge();
+        edge.setSourceId(sourceId);
+        edge.setTargetRef(call.targetRef());
+        edge.setCallSiteLine(call.line());
+        edge.setArgumentCount(call.argumentCount());
+        return edge;
+    }
+
+    private ReferencesFieldEdge referencesFieldEdge(UUID sourceId, String targetRef) {
+        ReferencesFieldEdge edge = new ReferencesFieldEdge();
+        edge.setSourceId(sourceId);
+        edge.setTargetRef(targetRef);
         return edge;
     }
 
@@ -364,6 +397,8 @@ public class JavaStructureParser {
         collectAnnotations(method.getAnnotations(), packageName, imports, m.annotations);
         emitParameters(method.getParameters(), packageName, imports, m);
         m.node.setSignature(signature(cls.node.getFqn(), method.getNameAsString(), method.getParameters()));
+        m.calls.addAll(extractCalls(method.getBody().orElse(null)));
+        m.fieldRefs.addAll(extractFieldRefs(method.getBody().orElse(null)));
         cls.methods.add(m);
     }
 
@@ -377,6 +412,8 @@ public class JavaStructureParser {
         collectAnnotations(ctor.getAnnotations(), packageName, imports, m.annotations);
         emitParameters(ctor.getParameters(), packageName, imports, m);
         m.node.setSignature(signature(cls.node.getFqn(), ctor.getNameAsString(), ctor.getParameters()));
+        m.calls.addAll(extractCalls(ctor.getBody()));
+        m.fieldRefs.addAll(extractFieldRefs(ctor.getBody()));
         cls.methods.add(m);
     }
 
@@ -429,6 +466,35 @@ public class JavaStructureParser {
     private String signature(String classFqn, String name, NodeList<Parameter> params) {
         String types = params.stream().map(p -> p.getType().asString()).collect(Collectors.joining(","));
         return classFqn + "." + name + "(" + types + ")";
+    }
+
+    /** Best-effort call-site extraction (no symbol solver): scope-qualified name + argument count. */
+    static List<CallEmission> extractCalls(BlockStmt body) {
+        List<CallEmission> calls = new ArrayList<>();
+        if (body == null) {
+            return calls;
+        }
+        for (MethodCallExpr call : body.findAll(MethodCallExpr.class)) {
+            int line = call.getBegin().map(p -> p.line).orElse(0);
+            String scope = call.getScope().map(s -> s.toString()).orElse(null);
+            String ref = (scope == null || scope.isBlank())
+                    ? call.getNameAsString()
+                    : scope + "." + call.getNameAsString();
+            calls.add(new CallEmission(line, call.getArguments().size(), ref));
+        }
+        return calls;
+    }
+
+    /** Best-effort field-reference extraction (no symbol solver): scope-qualified field name. */
+    static List<String> extractFieldRefs(BlockStmt body) {
+        List<String> refs = new ArrayList<>();
+        if (body == null) {
+            return refs;
+        }
+        for (FieldAccessExpr access : body.findAll(FieldAccessExpr.class)) {
+            refs.add(access.getScope().toString() + "." + access.getNameAsString());
+        }
+        return refs;
     }
 
     private void collectAnnotations(List<AnnotationExpr> annotations, String packageName,
@@ -491,6 +557,8 @@ public class JavaStructureParser {
         final JavaMethodNode node = new JavaMethodNode();
         final List<AnnotationUsage> annotations = new ArrayList<>();
         final List<ParameterEmission> parameters = new ArrayList<>();
+        final List<CallEmission> calls = new ArrayList<>();
+        final List<String> fieldRefs = new ArrayList<>();
     }
 
     private static final class ParameterEmission {
@@ -504,6 +572,10 @@ public class JavaStructureParser {
     }
 
     private record AnnotationUsage(String fqn, String memberValues) {
+    }
+
+    /** A call site within a method body: source line, argument count, and a best-effort reference. */
+    record CallEmission(int line, int argumentCount, String targetRef) {
     }
 }
 

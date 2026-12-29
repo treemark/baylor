@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -29,5 +30,8 @@ public interface JavaClassNodeRepository extends JpaRepository<JavaClassNode, UU
     List<JavaClassNode> findUnresolvedSuperclassByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
 
     List<JavaClassNode> findByKind(String kind);
+
+    /** Library-backed class dedupe (step 4): one node per (library, fqn), enforced by V8's unique index. */
+    Optional<JavaClassNode> findByLibraryIdAndFqn(UUID libraryId, String fqn);
 }
 

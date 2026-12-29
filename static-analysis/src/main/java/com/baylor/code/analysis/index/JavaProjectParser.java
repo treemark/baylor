@@ -33,6 +33,7 @@ public class JavaProjectParser implements ProjectParser {
     private final ProjectNodeRepository projectNodeRepository;
     private final JavaStructureParser structureParser;
     private final GradleDependencyParser gradleDependencyParser;
+    private final GradleClasspathResolver gradleClasspathResolver;
     private final ReferenceResolver referenceResolver;
 
     public JavaProjectParser(ProjectCompilationService compilationService,
@@ -40,12 +41,14 @@ public class JavaProjectParser implements ProjectParser {
                              ProjectNodeRepository projectNodeRepository,
                              JavaStructureParser structureParser,
                              GradleDependencyParser gradleDependencyParser,
+                             GradleClasspathResolver gradleClasspathResolver,
                              ReferenceResolver referenceResolver) {
         this.compilationService = compilationService;
         this.fileNodeRepository = fileNodeRepository;
         this.projectNodeRepository = projectNodeRepository;
         this.structureParser = structureParser;
         this.gradleDependencyParser = gradleDependencyParser;
+        this.gradleClasspathResolver = gradleClasspathResolver;
         this.referenceResolver = referenceResolver;
     }
 
@@ -87,15 +90,27 @@ public class JavaProjectParser implements ProjectParser {
                     "compiled output missing: " + compiledOutput);
         }
 
-        // 4. Structural emit (step 1), then step 2 (dependencies) and step 3 (intra-project
-        //    resolution). Step 4 (external jar refs) is deferred; step 5 (cross-project) runs once
-        //    per index source after the barrier, in IndexingService.
+        // 4. Structural emit (step 1), then step 2 (dependencies), step 3 (intra-project
+        //    resolution), and step 4 (external jar refs). Step 5 (cross-project) runs once per
+        //    index source after the barrier, in AstIndexingService.
         ParseResult result = emitStructure(project, pending);
         if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
             gradleDependencyParser.parse(project);
         }
         referenceResolver.resolveIntraProject(project.getId());
+        if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
+            resolveExternalRefs(project);
+        }
         return result;
+    }
+
+    /** Step 4: resolve the project's external superclasses/interfaces to library-backed classes. */
+    private void resolveExternalRefs(ProjectNode project) {
+        Path projectPath = Path.of(project.getPath()).toAbsolutePath().normalize();
+        Path buildRoot = GradlePaths.buildRoot(projectPath);
+        List<GradleClasspathResolver.ClasspathEntry> classpath = gradleClasspathResolver
+                .getClasspath(buildRoot, GradlePaths.colonPath(projectPath, buildRoot));
+        referenceResolver.resolveExternal(project.getId(), classpath);
     }
 
     /** Compiled classes root: Gradle {@code build/classes/java/main}, Maven {@code target/classes}. */
