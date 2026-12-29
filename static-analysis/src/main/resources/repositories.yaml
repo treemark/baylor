@@ -1,6 +1,6 @@
 # Repository discovery configuration for the static-analysis indexer.
-# Each entry names a repository to index. The indexer pipeline that consumes
-# this file is not implemented yet; this is a placeholder for that step.
+# Bundled on the classpath (src/main/resources) so the indexer runs standalone
+# from a jar — no filesystem-side config required.
 #
 # Paths are machine-specific and should be adjusted per environment.
 repositories:

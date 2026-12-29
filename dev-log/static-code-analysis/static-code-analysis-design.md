@@ -94,10 +94,11 @@ repositories:
 
 ## Recommended next steps
 
-- Boot-context smoke test validating the schema (`ddl-auto=update`) against local Postgres.
+- Boot-context smoke test — covered by the stage-1 end-to-end run (see `index-pipeline-repo-to-line.md`).
+- Implement the AST-parsing stage (JavaParser → Class/Method/Field/Import nodes, then edges). The containment stage (repository → index-source → project → file → line) is complete.
+- Implement the dependency stage (`./gradlew dependencies` / `mvn dependency:tree` → LibraryNode + DependsOnLibraryEdge).
 - Decide cascade/delete semantics across the joined hierarchy (DB `ON DELETE CASCADE` can orphan `node` rows).
 - Decide whether `ClassNode.kind`/`modifiers` stay `String` or become enums.
-- Implement the indexer pipeline (repository discovery, JavaParser AST parsing, dependency resolution).
 - Later: MCP query server on `:agentic-tools:mcp` for agent access to the graph.
 
 ## Change log
@@ -111,3 +112,4 @@ repositories:
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 16:22 | Recorded decisions: `ddl-auto=update`; subproject in root build |
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/**` | 2026-12-28 17:16 | Created Node/Edge entity model (21 files; see `dev-log/static-code-analysis/entity-model.md`) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 17:16 | Updated model: repo/index-source split, parent/child vs edge, enums |
+| `dev-log/static-code-analysis/index-pipeline-repo-to-line.md` | 2026-12-28 21:36 | Recorded stage-1 pipeline (repo → index-source → project → file → line) implementation + validation |

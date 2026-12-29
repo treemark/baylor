@@ -19,7 +19,7 @@ standalone Spring Boot data/indexing tool that does **not** build on `:core` and
 |------|---------|
 | `build.gradle` | Spring Boot build (JDK 21 toolchain) |
 | `docker-compose.yml` | Local PostgreSQL 16 with named volume + healthcheck |
-| `repositories.yaml` | Discovery config listing repositories to index (placeholder) |
+| `src/main/resources/repositories.yaml` | Discovery config (classpath-bundled so the jar runs standalone) |
 | `src/main/resources/application.yml` | Datasource + JPA (`ddl-auto=update`) |
 
 ## Run locally
