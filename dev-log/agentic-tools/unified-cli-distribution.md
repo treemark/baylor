@@ -72,6 +72,22 @@ exposes `pg_list_tables`/`pg_query`/`pg_describe_table`. Confirmed live (2026-12
 servers now appear registered in the running Cline client without a restart — `ssh_list_hosts`/`ssh_exec`
 and `pg_list_tables`/`pg_query`/`pg_describe_table` are present in the toolset.
 
+Execution (2026-12-28, Windows first-time run — the real machine, not a throwaway HOME): ran the
+built jar `agentic-tools/cli/build/libs/baylor-agentic-tools.jar` with JDK 21
+(`.jdks/openjdk-21.0.2`). Confirmed Java resolves `HOME` to `C:\Users\morr` (not the MSYS
+`/c/Users/morr`), so `stateDir()` = `C:\Users\morr\.baylor-agentic`. Baseline `doctor` → both
+servers MISSING, skill INSTALLED, exit 1. Removed the stale legacy `baylor-ssh` entry (old
+`baylor-ssh.bat`, pre-`-mcp` rename) from `~/.cline/data/settings/cline_mcp_settings.json`;
+`install cline` then registered `baylor-ssh-mcp` + `baylor-postgres-mcp` with `command` = JDK 21
+`bin\java`, `args` = `-jar C:\Users\morr\.baylor-agentic\baylor-agentic-tools.jar serve <name>`,
+`type: stdio`, `disabled: false`, and self-copied the jar to
+`~/.baylor-agentic/baylor-agentic-tools.jar`. Idempotency verified: re-running `install cline`
+from the installed jar produced byte-identical config (md5 88b665…) and jar (md5 60dec2…), exit 0
+(self-copy skipped when source == target). `serve baylor-ssh-mcp` exposes
+`ssh_list_hosts`/`ssh_exec`; `serve baylor-postgres-mcp` exposes
+`pg_list_tables`/`pg_query`/`pg_describe_table`; both return clean JSON with empty stderr. Final
+`doctor` → ENABLED/ENABLED/INSTALLED, exit 0.
+
 ## Recommended next steps
 
 - Expand `doctor`/`install` beyond Cline (Claude Code `.mcp.json`/`~/.claude.json`, Cursor
@@ -80,7 +96,7 @@ and `pg_list_tables`/`pg_query`/`pg_describe_table` are present in the toolset.
   rhino via BeanShell, commons-math3, classgraph, javassist, cloning, objenesis, ...). A
   per-entry STORED-only-nested-jars layout (DEFLATE the rest) would save ~1 MB; trimming
   `core`'s deps would save much more. Also `junit`/`hamcrest` leak into `runtimeClasspath`.
-- Wire the `-mcp` rename into the operator's real Cline config (outside repo).
+- ~~Wire the `-mcp` rename into the operator's real Cline config (outside repo).~~ Done on this machine (2026-12-28).
 
 ## Change log
 
@@ -140,6 +156,11 @@ and `pg_list_tables`/`pg_query`/`pg_describe_table` are present in the toolset.
 | `agentic-tools/cli/src/test/java/.../ClineClientTest.java` | 2026-12-28 19:51 | Model nested `mcpServers` schema + nesting regression assert |
 | `agentic-tools/cli/src/test/java/.../DoctorTest.java` | 2026-12-28 19:51 | Model nested `mcpServers` schema |
 | `agentic-tools/cli/README.md` | 2026-12-28 19:54 | Document `mcpServers` config nesting |
+| `~/.cline/data/settings/cline_mcp_settings.json` | 2026-12-28 21:24 | First-time Windows install: removed stale `baylor-ssh`, registered `baylor-ssh-mcp` + `baylor-postgres-mcp` → jar in home dir |
+| `~/.baylor-agentic/baylor-agentic-tools.jar` | 2026-12-28 21:24 | Self-copied unified jar (first install on this machine) |
+| `~/.cline/skills/baylor-ssh/SKILL.md` | 2026-12-28 21:24 | Re-copied by `SkillCopier` (REPLACE_EXISTING, unchanged) |
+| `dev-log/agentic-tools/unified-cli-distribution.md` | 2026-12-28 21:24 | Appended Windows first-time run + idempotency validation |
+| `~/.baylor-agentic/postgres.json` | 2026-12-28 21:31 | Seeded `baylor-postgres-mcp` config from `static-analysis/docker-compose.yml` (url/username/password) |
 
 ## Next session: plan for execution (documented, not yet implemented)
 
