@@ -35,6 +35,8 @@ $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 ## Status
 
 Foundational modules in place: `core/` + `build-plugin/`. Agentic tools:
-`agentic-tools/mcp` (shared MCP server framework on `:core`) and `agentic-tools/ssh`
-(`baylor-ssh` MCP server, Java 21, built on `:core` + `:agentic-tools:mcp`); the earlier
-Perl version in `agentic-tools/ssh-mcp` remains until retired.
+`agentic-tools/mcp` (shared MCP server framework on `:core`), `agentic-tools/ssh`
+(`baylor-ssh-mcp`), `agentic-tools/postgres` (`baylor-postgres-mcp`), and
+`agentic-tools/cli` (single-jar `baylor-agentic-tools.jar` distribution with a
+`serve`/`doctor`/`install` CLI). The earlier Perl server in `agentic-tools/ssh-mcp`
+remains until retired.

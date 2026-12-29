@@ -1,8 +1,8 @@
-# baylor-ssh MCP server (Java)
+# baylor-ssh-mcp MCP server (Java)
 
 MCP stdio server: JSON-RPC 2.0, newline-delimited. Lets an agent run SSH commands
 on named Baylor hosts with the operator's own key. Java 21 port of the legacy Perl
-server in `../ssh-mcp/` (kept until retiring it is approved).
+server in `../ssh-mcp/` (legacy Perl; droppable once its Identity/Guardrails docs are folded in here).
 
 ## Build and run
 
@@ -11,8 +11,9 @@ $env:JAVA_HOME='C:\Users\morr\.jdks\openjdk-21.0.2'
 .\gradlew.bat :agentic-tools:ssh:test :agentic-tools:ssh:installDist
 ```
 
-Launcher for Cline: `agentic-tools/ssh/build/install/baylor-ssh/bin/baylor-ssh.bat`
-(use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`.
+Launcher for Cline: `agentic-tools/ssh/build/install/baylor-ssh-mcp/bin/baylor-ssh-mcp.bat`
+(use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`. Prefer the unified
+`java -jar baylor-agentic-tools.jar serve baylor-ssh-mcp` (see `../cli/README.md`).
 
 Built on `:core` + `:agentic-tools:mcp`. The launcher passes
 `-Dbaylor.core.profile=headless` (stderr logging, no BeanShell telnetd, no process
@@ -44,7 +45,7 @@ Protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` (default `2025-06-18`
   `auditDir audit`, `connectTimeoutSec 10`, `timeoutSec 60`, `maxOutputBytes 65536`.
 - `BAYLOR_SSH_BIN` overrides the ssh binary; else `C:/Program Files/Git/usr/bin/ssh.exe`
   if present, else `ssh` on `PATH`.
-- Identity, guardrails and the audit log work as documented in `../ssh-mcp/README.md`.
+- Identity, guardrails and the audit log are documented in `../ssh-mcp/README.md` (to be folded into this file before `ssh-mcp/` is dropped).
 
 ## Host inventory
 

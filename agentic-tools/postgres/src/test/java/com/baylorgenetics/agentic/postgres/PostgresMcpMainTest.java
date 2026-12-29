@@ -73,7 +73,7 @@ public class PostgresMcpMainTest {
         assertEquals("expected 5 responses (notification ignored); stderr was: " + out[1], 5, r.size());
 
         assertEquals("2025-06-18", r.get(0).path("result").path("protocolVersion").asText());
-        assertEquals("baylor-postgres", r.get(0).path("result").path("serverInfo").path("name").asText());
+        assertEquals("baylor-postgres-mcp", r.get(0).path("result").path("serverInfo").path("name").asText());
         assertEquals(3, r.get(1).path("result").path("tools").size());
 
         JsonNode del = r.get(2).path("result");

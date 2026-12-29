@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Install agentic-tools for the current user:
-#   ~/.baylor-agentic/{ssh,audit}  (700), known_hosts seeded from docs/environments,
-#   agent key ~/.ssh/baylor-agent_ed25519, empty ssh-hosts.json, Cline skills.
-# Usage: bash scripts/install-agentic-tools.sh [--no-skills]
+# Seed ~/.baylor-agentic state for the current user:
+#   ~/.baylor-agentic/{ssh,audit} (700), known_hosts from docs/environments,
+#   agent key ~/.ssh/baylor-agent_ed25519, empty ssh-hosts.json.
+# Client registration (MCP servers + skills) is done separately by the unified jar:
+#   java -jar ~/.baylor-agentic/baylor-agentic-tools.jar install cline
+# Usage: bash scripts/install-agentic-tools.sh
 # Run from Git Bash on Windows (needs ssh-keygen on PATH).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="${BAYLOR_AGENTIC_HOME:-$HOME/.baylor-agentic}"
-SKILLS_DST="${CLINE_SKILLS_DIR:-$HOME/.cline/skills}"
 KEY="$HOME/.ssh/baylor-agent_ed25519"
-DO_SKILLS=1
-[ "${1:-}" = "--no-skills" ] && DO_SKILLS=0
 
 say() { printf '%s\n' "$*"; }
 
@@ -70,21 +69,13 @@ JSON
   say "created empty config: $cfg (add your aliases; see agentic-tools/ssh-mcp/README.md)"
 fi
 
-# 5. Cline skills.
-if [ "$DO_SKILLS" = 1 ] && [ -d "$REPO/agentic-tools/skills" ]; then
-  mkdir -p "$SKILLS_DST"
-  for d in "$REPO"/agentic-tools/skills/*/; do
-    [ -d "$d" ] || continue
-    name="$(basename "$d")"
-    [ -n "$name" ] || continue
-    rm -rf "${SKILLS_DST:?}/$name"
-    cp -r "$d" "$SKILLS_DST/$name"
-    say "installed skill: $SKILLS_DST/$name"
-  done
-  say "reload Cline (or the IDE) to pick up skills and the baylor-ssh MCP server"
-fi
+# 5. Client registration (MCP servers + skills) is the unified jar's job:
+#      java -jar "$STATE/baylor-agentic-tools.jar" install cline
+#    (build it first with ./gradlew :agentic-tools:cli:build).
 
 say ""
-say "Next: authorize the agent key on each host (one password prompt per host):"
+say "Next: install the unified jar and register the MCP servers + skills in your client:"
+say "  java -jar \"$STATE/baylor-agentic-tools.jar\" install cline"
+say "Then authorize the agent key on each host (one password prompt per host):"
 say "  ssh-copy-id -i \"$KEY.pub\" <user>@<host>"
 say "Then add aliases to $cfg and smoke-test with ssh_exec(host, 'hostname')."

@@ -55,9 +55,12 @@ gradlePlugin {
             id = 'baylorgenetics.arduino-conventions'
             implementationClass = 'com.baylorgenetics.plugins.conventions.ArduinoConventionsPlugin'
         }
+        repackageConventionsPlugin {
+            id = 'baylorgenetics.repackage'
+            implementationClass = 'com.baylorgenetics.plugins.conventions.RepackageConventionsPlugin'
+        }
     }
 }
-
 publishing {
     publications {
         maven(MavenPublication) {

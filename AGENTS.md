@@ -135,4 +135,25 @@ Every session that makes one or more write operations **must** maintain a progre
 - Shell scripts are bootstrap-only (e.g. `scripts/install-agentic-tools.sh`, which installs the Java artifacts). Do not grow new features into them.
 - Legacy: `agentic-tools/ssh-mcp/` (Perl) is superseded; do not extend it.
 - MCP servers depend on `:agentic-tools:mcp` (JSON-RPC dispatch, `McpTool` SPI, stdio transport) and launch with the core headless profile plus `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener` — see `agentic-tools/mcp/README.md`. No standalone MCP servers.
+- Every Dagger entry point — the MCP servers and the unified CLI (`:agentic-tools:cli`) — includes `CoreModule` in its `@Component` and bootstraps with `app()` then `core().init()` (as `SshMcpMain` does), so core's logging and lifecycle listeners come online for every invocation. The CLI's `serve` invokes an `McpServerLauncher` discovered via `java.util.ServiceLoader`; a launcher may boot a Dagger graph (`baylor-ssh-mcp`, `baylor-postgres-mcp`) or a Spring app (the future `static-analysis` MCP query server).
 - **Exception — `static-analysis`:** the static code analysis indexer is a standalone **Spring Boot 4 + Hibernate** subproject. It does **not** build on `:core` and does not apply `baylorgenetics.java-conventions`. It is a data/indexing tool, not an MCP server or shell tool. Do not "fix" it back onto `:core`. Its future MCP query server may still build on `:agentic-tools:mcp`.
+
+## 8. Agentic tooling installation check
+
+The baylor agentic tools ship as one jar (`baylor-agentic-tools.jar`) that is the MCP
+servers, the doctor and the installer — see `agentic-tools/cli/README.md`. MCP servers use
+an `-mcp` suffix to avoid colliding with skills (`baylor-ssh` skill vs `baylor-ssh-mcp` server).
+
+Before relying on any baylor MCP tool or skill, verify it is installed in the client you
+are running in (Cline first; Claude Code/Cursor/VS Code later):
+
+1. Identify your client (from your context/system prompt).
+2. Fastest check: the MCP tools are in your toolset only if the server is registered —
+   `ssh_list_hosts`/`ssh_exec` (`baylor-ssh-mcp`) and `pg_list_tables`/`pg_query`
+   (`baylor-postgres-mcp`). If they are callable, that server is installed.
+3. Otherwise inspect the client's MCP config. Cline: `~/.cline/data/settings/cline_mcp_settings.json`
+   (servers, each with a `disabled` flag) and skills under `~/.cline/skills/`.
+4. If anything is missing, do **not** silently proceed or edit out-of-repo files. Tell the
+   user and offer to run: `java -jar ~/.baylor-agentic/baylor-agentic-tools.jar doctor`
+   (report) then `... install cline` (register MCP servers + skills). SSH state
+   (`~/.baylor-agentic/`, known_hosts, agent key) is seeded by `scripts/install-agentic-tools.sh`.

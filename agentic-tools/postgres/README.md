@@ -1,4 +1,4 @@
-# baylor-postgres MCP server (Java)
+# baylor-postgres-mcp MCP server (Java)
 
 Read-only PostgreSQL MCP stdio server: JSON-RPC 2.0, newline-delimited. Lets a coding
 agent discover schema and run SELECT-only queries against a configured Postgres instance.
@@ -10,8 +10,9 @@ Java 21, built on `:core` + `:agentic-tools:mcp` (sibling of `../ssh`).
 JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :agentic-tools:postgres:test :agentic-tools:postgres:installDist
 ```
 
-Launcher for Cline: `agentic-tools/postgres/build/install/baylor-postgres/bin/baylor-postgres`
-(use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`. The launcher passes
+Launcher for Cline: `agentic-tools/postgres/build/install/baylor-postgres-mcp/bin/baylor-postgres-mcp`
+(use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`. Prefer the unified
+`java -jar baylor-agentic-tools.jar serve baylor-postgres-mcp` (see `../cli/README.md`). The launcher passes
 the headless flags (`-Dbaylor.core.profile=headless`, `-Dbaylor.core.log.level=warn`,
 `-Dlogback.statusListenerClass=...NopStatusListener`) so stdout stays protocol-only.
 

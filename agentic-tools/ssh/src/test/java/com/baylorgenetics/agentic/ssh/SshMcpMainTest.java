@@ -78,7 +78,7 @@ public class SshMcpMainTest {
         assertEquals("expected 6 responses (notification ignored); stderr was: " + out[1], 6, r.size());
 
         assertEquals("2025-06-18", r.get(0).path("result").path("protocolVersion").asText());
-        assertEquals("baylor-ssh", r.get(0).path("result").path("serverInfo").path("name").asText());
+        assertEquals("baylor-ssh-mcp", r.get(0).path("result").path("serverInfo").path("name").asText());
         assertEquals(2, r.get(1).path("result").path("tools").size());
 
         JsonNode list = r.get(2).path("result");

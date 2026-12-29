@@ -9,7 +9,7 @@ dependencies {
 
 application {
     mainClass = 'com.baylorgenetics.agentic.ssh.SshMcpMain'
-    applicationName = 'baylor-ssh'
+    applicationName = 'baylor-ssh-mcp'
     // headless profile: stderr logging, no telnetd shell, no process monitor, daemon threads (JVM
     // exits on stdin EOF). log.level=warn matches the old root level.
     // statusListenerClass: core.jar also ships a logback.xml, so logback would print its

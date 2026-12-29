@@ -13,7 +13,7 @@ import dagger.multibindings.IntoSet;
 @Module
 public class PostgresModule {
 
-    public static final String SERVER_NAME = "baylor-postgres";
+    public static final String SERVER_NAME = "baylor-postgres-mcp";
     public static final String SERVER_VERSION = "0.1.0";
 
     static final String INSTRUCTIONS =
