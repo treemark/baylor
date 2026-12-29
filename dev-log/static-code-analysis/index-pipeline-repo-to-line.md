@@ -160,3 +160,31 @@ Java (include `.js/.jsx/.ts/.tsx`; exclude `node_modules`, `dist`, `.next`, `cov
 ### Non-goals (unchanged)
 AST parsing, cross-project edges (after all projects AST-processed), and — for now — parallel file
 indexing (introduced once boundaries + per-project rules are fixed).
+
+## Revision summary — transaction boundaries (2026-12-28)
+
+Implemented plan §1. `IndexingService.run()` is no longer `@Transactional`; it is a pure
+orchestrator that splits each repository into small, independently committed transactions via a
+shared `TransactionTemplate` bean (`config/TransactionConfig`). Commit points: find-or-create
+`RepositoryNode` (+ remote URL), create `IndexSourceNode` (RUNNING, durable marker), persist the
+`ProjectNode` tree (one tx), per-file `FileNode` + `LineNode` tx, then mark COMPLETED/FAILED in a
+final tx. Subprocesses (git, build-tool enumeration) and file reads run outside any transaction;
+only DB writes are wrapped.
+
+Cross-step references are UUIDs re-attached inside each transaction via `getReferenceById(...)`
+(`IndexSourceNode.repository`, `ProjectNode.indexSource`, `FileNode.project`) — no detached
+entities cross a boundary. Per-file failures are caught and counted (`FileIndexResult.errors`);
+the run still marks COMPLETED (warning logged) unless a fatal exception forces FAILED.
+
+Validated live against docker Postgres 16: 9 projects, 227 files, 16,142 lines, 0 file errors
+(`:static-analysis:bootRun` + `:static-analysis:compileJava` both green).
+
+### Change log (transaction boundaries)
+
+| File | Date/Time (EST) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/java/com/baylor/code/analysis/config/TransactionConfig.java` | 2026-12-28 22:45 | New `TransactionTemplate` bean (no `@Transactional` anywhere) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-28 22:45 | Pure orchestrator; per-commit-point txs with UUID refs |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ProjectDiscoveryService.java` | 2026-12-28 22:45 | Persist tree in one tx; returns `ProjectRef` handles |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/FileIndexer.java` | 2026-12-28 22:45 | Per-file tx + error counting; `ProjectRef` attribution |
+

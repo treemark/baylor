@@ -1,13 +1,16 @@
 package com.baylor.code.analysis.index;
 
+import com.baylor.code.analysis.index.ProjectDiscoveryService.ProjectRef;
 import com.baylor.code.analysis.model.node.FileNode;
 import com.baylor.code.analysis.model.node.LineNode;
 import com.baylor.code.analysis.model.node.ProjectNode;
 import com.baylor.code.analysis.repository.FileNodeRepository;
 import com.baylor.code.analysis.repository.LineNodeRepository;
+import com.baylor.code.analysis.repository.ProjectNodeRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -28,10 +31,12 @@ import java.util.stream.Stream;
 
 /**
  * Walks a repository's source files and persists {@link FileNode} + {@link LineNode} rows,
- * attributing each file to the deepest matching {@link ProjectNode}.
+ * attributing each file to the deepest matching project.
  *
  * <p>File discovery prefers {@code git ls-files} (respects {@code .gitignore}) and falls
- * back to a plain directory walk when git is unavailable or fails.</p>
+ * back to a plain directory walk when git is unavailable or fails. Each file is read and
+ * hashed outside any transaction, then persisted (file + lines) in its own transaction so a
+ * single bad file cannot roll back the whole run; per-file failures are counted.</p>
  */
 @Component
 public class FileIndexer {
@@ -44,22 +49,28 @@ public class FileIndexer {
 
     private final FileNodeRepository fileNodeRepository;
     private final LineNodeRepository lineNodeRepository;
+    private final ProjectNodeRepository projectNodeRepository;
     private final LanguageRegistry languageRegistry;
+    private final TransactionTemplate transactionTemplate;
 
     public FileIndexer(FileNodeRepository fileNodeRepository,
                        LineNodeRepository lineNodeRepository,
-                       LanguageRegistry languageRegistry) {
+                       ProjectNodeRepository projectNodeRepository,
+                       LanguageRegistry languageRegistry,
+                       TransactionTemplate transactionTemplate) {
         this.fileNodeRepository = fileNodeRepository;
         this.lineNodeRepository = lineNodeRepository;
+        this.projectNodeRepository = projectNodeRepository;
         this.languageRegistry = languageRegistry;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    public FileIndexResult indexAll(Path root, List<ProjectNode> projects) {
-        List<ProjectNode> byPathDesc = projects.stream()
-                .sorted(Comparator.comparingInt((ProjectNode p) -> p.getPath().length()).reversed())
+    public FileIndexResult indexAll(Path root, List<ProjectRef> projects) {
+        List<ProjectRef> byPathDesc = projects.stream()
+                .sorted(Comparator.comparingInt((ProjectRef p) -> p.path().length()).reversed())
                 .toList();
-        ProjectNode rootProject = projects.stream()
-                .filter(p -> p.getParent() == null)
+        ProjectRef rootProject = projects.stream()
+                .filter(ProjectRef::root)
                 .findFirst()
                 .orElse(byPathDesc.get(byPathDesc.size() - 1));
 
@@ -68,16 +79,18 @@ public class FileIndexer {
 
         long fileCount = 0;
         long lineCount = 0;
+        long errorCount = 0;
         for (Path file : files) {
-            ProjectNode owner = assignProject(file, byPathDesc, rootProject);
-            FileNode indexed = indexFile(file, root, owner);
-            if (indexed == null) {
-                continue;
+            ProjectRef owner = assignProject(file, byPathDesc, rootProject);
+            try {
+                lineCount += indexFile(file, root, owner);
+                fileCount++;
+            } catch (Exception e) {
+                errorCount++;
+                log.warn("Failed to index {}: {}", file, e.getMessage());
             }
-            fileCount++;
-            lineCount += indexed.getLineCount() == null ? 0 : indexed.getLineCount();
         }
-        return new FileIndexResult(fileCount, lineCount);
+        return new FileIndexResult(fileCount, lineCount, errorCount);
     }
 
     private List<Path> collectFiles(Path root) {
@@ -132,11 +145,11 @@ public class FileIndexer {
         return false;
     }
 
-    private ProjectNode assignProject(Path file, List<ProjectNode> projectsByPathDesc,
-                                      ProjectNode rootProject) {
+    private ProjectRef assignProject(Path file, List<ProjectRef> projectsByPathDesc,
+                                     ProjectRef rootProject) {
         Path abs = file.toAbsolutePath().normalize();
-        for (ProjectNode project : projectsByPathDesc) {
-            Path projectPath = Paths.get(project.getPath()).toAbsolutePath().normalize();
+        for (ProjectRef project : projectsByPathDesc) {
+            Path projectPath = Paths.get(project.path()).toAbsolutePath().normalize();
             if (abs.startsWith(projectPath)) {
                 return project;
             }
@@ -144,27 +157,29 @@ public class FileIndexer {
         return rootProject;
     }
 
-    private FileNode indexFile(Path file, Path root, ProjectNode project) {
+    /** Reads + hashes the file outside a transaction, then persists it in one per-file tx. */
+    private int indexFile(Path file, Path root, ProjectRef project) {
         byte[] bytes;
         try {
             bytes = Files.readAllBytes(file);
         } catch (IOException e) {
-            log.warn("Could not read {}: {}", file, e.getMessage());
-            return null;
+            throw new UncheckedIOException("Could not read " + file, e);
         }
 
         List<String> lines = readLines(bytes);
 
-        FileNode node = new FileNode();
-        node.setProject(project);
-        node.setPath(root.relativize(file).toString());
-        node.setLanguage(languageRegistry.languageFor(extension(file)));
-        node.setSha256(sha256(bytes));
-        node.setLineCount(lines.size());
-        node = fileNodeRepository.save(node);
-
-        persistLines(lines, node);
-        return node;
+        transactionTemplate.executeWithoutResult(status -> {
+            ProjectNode projectRef = projectNodeRepository.getReferenceById(project.id());
+            FileNode node = new FileNode();
+            node.setProject(projectRef);
+            node.setPath(root.relativize(file).toString());
+            node.setLanguage(languageRegistry.languageFor(extension(file)));
+            node.setSha256(sha256(bytes));
+            node.setLineCount(lines.size());
+            fileNodeRepository.save(node);
+            persistLines(lines, node);
+        });
+        return lines.size();
     }
 
     private List<String> readLines(byte[] bytes) {
@@ -220,7 +235,6 @@ public class FileIndexer {
         return idx > 0 ? name.substring(idx + 1).toLowerCase() : "";
     }
 
-    public record FileIndexResult(long files, long lines) {
+    public record FileIndexResult(long files, long lines, long errors) {
     }
 }
-
