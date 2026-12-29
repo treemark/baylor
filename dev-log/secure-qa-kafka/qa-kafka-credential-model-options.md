@@ -34,13 +34,14 @@ Related context: `qa-kafka-sasl-plan.md` (the SASL rollout steps),
    `resource=https://vault.azure.net`) via a challenge: first call → 401 `WWW-Authenticate:
    Basic realm=<path>`, read that root-only file, replay as `Authorization: Basic <content>`.
    So the fetch must run as **root** (or the process must be granted read on the challenge file).
-2. **Kafka `config.providers` (KIP-297) is Connect-only.** Brokers (`server.properties`), AKHQ
-   and plain Java clients cannot resolve a provider at runtime → a rendered `0600` file is
-   **unavoidable** for them, regardless of the fetch mechanism.
+2. **Kafka `config.providers` (KIP-297) is Connect-only.** Brokers (`server.properties`) and
+   plain Java clients cannot resolve a provider or an env placeholder at runtime → a rendered
+   `0600` file is **unavoidable** for them. AKHQ can resolve `${ENV}` via Micronaut, so it
+   avoids a file only through the env-var path (Option 3).
 
 ## Options
 
-### Option 1 — Boot-time fetch helper (recommended baseline)
+### Option 1 — Boot-time fetch helper (fallback for non-env clients)
 
 A root systemd `ExecStartPre` (or a oneshot unit the app `Requires=`) hits the Arc
 `IDENTITY_ENDPOINT`, gets a Key Vault token, `GET`s the secret, and writes a `0600` file
@@ -69,16 +70,25 @@ Vault at worker/connector config-parse time; credential resolved in memory, no f
   (Confluent Platform); vanilla Apache ships only `FileConfigProvider`/`DirectoryConfigProvider`.
 - Complexity: cleanest where it applies, but a provider jar + uneven behavior across hosts.
 
-### Option 3 — Sidecar/timer daemon (short-lived token)
+### Option 3 — Env-var delivery (wrapper)
 
-A long-lived privileged service (root) continuously obtains short-lived Arc MI tokens and
-hands the credential to the app via a rewritten file or local socket.
+A root `ExecStart` wrapper fetches the SCRAM credential from Key Vault via Arc MI, exports it
+as a process environment variable, then `exec`s the app (dropping back to the app user). The
+app resolves it through its native placeholder mechanism — Micronaut `${KAFKA_SASL_PASSWORD}`
+for AKHQ, `${env:KAFKA_SASL_PASSWORD}` for Connect via the Apache-shipped
+`EnvVarConfigProvider` (KIP-887). No file is written.
 
-- Secret on disk: short-lived `0600` token file, or none via socket — but vanilla Kafka
-  clients still need a file (KIP-297), so it is a fancy cache, not a different model.
-- Root: daemon is root; app unprivileged.
-- Rotation: near-live — but low value since SCRAM verifier rotation is a separate `--alter`.
-- Complexity: highest — new privileged long-running service = new attack surface + supervision.
+- Secret on disk: none — the value lives only in the process environment.
+- Root: wrapper only (Arc MI fetch is root-only); the app stays unprivileged.
+- Coverage: AKHQ + Connect only — the broker and plain Java clients have no native env
+  substitution, so they still need a rendered file (Option 1).
+- Rotation: on restart (same as Option 1).
+- Dependencies: none new — Micronaut resolves `${ENV}` natively; `EnvVarConfigProvider` ships
+  with vanilla Apache Kafka (no Confluent jar, unlike Option 2).
+- Complexity: low–medium — one wrapper around the same Arc fetch as Option 1.
+- Main risk: the secret is inspectable via `/proc/<pid>/environ` (root, and the app user
+  without `hidepid=2`) and inheritable by child processes — the one place Option 2's
+  in-memory resolution is strictly tighter.
 
 ### Option 4 — Hybrid (helper for brokers/AKHQ + `ConfigProvider` for Connect)
 
@@ -107,22 +117,27 @@ plaintext file), while clients still fetch from Key Vault via Arc.
 
 ## Comparison
 
-| | 1 Helper | 2 Native (Connect) | 3 Sidecar | 4 Hybrid | 5 Broker-enc + KV clients |
-|---|---|---|---|---|---|---|
-| Secret on disk (broker/AKHQ) | yes (0600) | n/a (no coverage) | yes (short TTL) | yes (0600) | broker encrypted; clients 0600 |
-| Connect file-free | no | **yes** | no | **yes** | no |
-| Root needed | helper only | **app (Connect)** | daemon | both | broker decrypt + client helper |
-| Coverage | all | Connect only | all | all | all |
-| Rotation latency | restart/timer | restart/reconfig | near-live | mixed | broker local; clients restart |
-| New deps | none | Azure provider jar | daemon service | provider jar | systemd-creds / decrypt helper |
-| Complexity | **lowest** | medium | highest | high | medium |
+| | 1 Helper | 2 Native (Connect) | 3 Env-var | 4 Hybrid | 5 Broker-enc + KV clients |
+|---|---|---|---|---|---|
+| Secret on disk (broker/AKHQ) | yes (0600) | n/a (no coverage) | none (AKHQ); n/a (broker) | yes (0600) | broker encrypted; clients 0600 |
+| Connect file-free | no | **yes** | **yes** | **yes** | no |
+| Root needed | helper only | **app (Connect)** | wrapper only | both | broker decrypt + client helper |
+| Coverage | all | Connect only | AKHQ + Connect | all | all |
+| Rotation latency | restart/timer | restart/reconfig | restart | mixed | broker local; clients restart |
+| New deps | none | Azure provider jar | none | provider jar | systemd-creds / decrypt helper |
+| Complexity | **lowest** | medium | low–medium | high | medium |
 
 ## The "no secret on disk" reality check
 
 - If the requirement is only "hosts authenticate to KV via Arc and pull" → Option 1 satisfies it.
-- If it is also "no credential file may exist on the host" → **not achievable** for
-  brokers/AKHQ under any option (KIP-297), and only Connect can meet it — and only with root.
-  This must be clarified with whoever set the requirement before over-engineering.
+- If it is also "no credential file may exist on the host" → **not achievable** for the broker
+  under any option (KIP-297: a rendered JAAS file is unavoidable). AKHQ and Connect **can** meet
+  it — AKHQ via Option 3 (env var), Connect via Option 2 (in-memory) or Option 3 — but both
+  still need a root helper/wrapper for the Arc MI fetch. Clarify with the requirement owner
+  before over-engineering.
+- Option 3's env var is not a file, but it is still inspectable via `/proc/<pid>/environ`
+  (root, and the app user without `hidepid=2`) and inheritable by child processes. Option 2's
+  in-memory resolution avoids that, at the cost of Connect-only coverage and the Confluent jar.
 - Option 5 splits the difference: it achieves **"no plaintext at rest"** on the broker
   (encrypted local, decrypted to memory/tmpfs only) while clients still fetch via KV/Arc. Note
   the broker's own SCRAM user database is already hashed (verifiers) — the encrypted-at-rest
@@ -136,7 +151,7 @@ plaintext file), while clients still fetch from Key Vault via Arc.
 2. **Subscription topology** — Arc sub `c4c62f6a-…` is invisible to our login; decide vault
    co-location vs cross-subscription RBAC before K1.
 3. **Per-host RBAC** — grant each host's MI `Key Vault Secrets User` (or scoped custom role).
-4. **Root requirement** — root `ExecStartPre`/daemon, or grant the service user read on the
+4. **Root requirement** — root `ExecStartPre`/wrapper, or grant the service user read on the
    challenge file.
 5. **Confluent vs Apache** + provider-jar acceptability (only relevant to Options 2/4).
 6. **Egress + TLS** — vault public endpoint (IPv4 only; no VNet → private endpoint impossible)
@@ -145,19 +160,23 @@ plaintext file), while clients still fetch from Key Vault via Arc.
 
 ## Recommendation
 
-**Option 5 as the broker-side default, Option 1 for the clients.** The broker has no runtime
-need for Key Vault, and SCRAM already stores verifiers (hashes), so keep the broker credential
-local and encrypted at rest (systemd-creds/TPM2 or a tmpfs decrypt helper) and avoid the
-broker→Azure egress dependency. Clients fetch from KV via Arc (Option 1 helper), optionally
-upgrading Connect to Option 2 once Confluent-vs-Apache and the provider jar are settled. Rule
-out Option 3 unless live rotation without restart is a hard requirement (SCRAM doesn't give
-you that anyway).
+**Option 5 as the broker-side default; Option 3 for AKHQ and Connect; Option 1 as the fallback
+for any plain-Java/webqa04 client.** The broker has no runtime need for Key Vault, and SCRAM
+already stores verifiers (hashes), so keep the broker credential local and encrypted at rest
+(systemd-creds/TPM2 or a tmpfs decrypt helper) and avoid the broker→Azure egress dependency.
+AKHQ and Connect both resolve env placeholders natively (Micronaut `${ENV}`; Apache
+`EnvVarConfigProvider`), so a wrapper-delivered env var gives them a file-free credential with
+no new dependency — prefer Option 2 over Option 3 for Connect only if the `/proc/<pid>/environ`
+inspectability of the env var is unacceptable. Clients that can't resolve env placeholders
+(webqa04's consumer, any plain Java client) fall back to Option 1's rendered `0600` file.
 
 ## Recommended next steps
 
 - Confirm the "no secret on disk" interpretation with the requirement owner.
 - Confirm Arc onboarding plan + target subscription/RG, and settle vault co-location.
-- Confirm Confluent vs Apache (defer if sticking with Option 1).
+- Verify Micronaut resolves `${KAFKA_SASL_PASSWORD}` inside AKHQ's `properties` map, and that
+  Connect's worker config accepts `${env:...}` from the Apache `EnvVarConfigProvider` (KIP-887).
+- If Connect stays on Option 2 instead, settle Confluent vs Apache + provider-jar acceptability.
 - Confirm TPM2 availability on the brokers and pick systemd-creds vs tmpfs decrypt for the
   broker-side encrypted credential; scope it to inter-broker/client JAAS (verifiers are already hashes).
 - On decision, re-draft the K-steps around the chosen option and update
@@ -171,3 +190,5 @@ you that anyway).
 | `dev-log/secure-qa-kafka/README.md` | 2026-12-28 19:48 | Listed the credential-model options doc |
 | `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-28 19:54 | Added Option 5 (broker-local encrypted + Arc/KV clients); comparison/recommendation/next steps updated |
 | `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-28 20:37 | Rewrote Summary: self-contained goals + constraints (SASL, no secrets on clients/brokers, Arc+KV fetch) for a reader unfamiliar with the work |
+| `dev-log/secure-qa-kafka/qa-kafka-credential-model-options.md` | 2026-12-29 12:46 | Replaced Option 3 (sidecar daemon) with env-var delivery (wrapper); updated fact 2, comparison, reality-check, recommendation, next steps |
+| `dev-log/secure-qa-kafka/README.md` | 2026-12-29 12:46 | Credential-model line: sidecar → env-var |
