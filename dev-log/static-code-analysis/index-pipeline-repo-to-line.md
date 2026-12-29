@@ -283,5 +283,96 @@ ready primitive; stale-snapshot deletion is handled for the branch on full-reind
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 10:10 | Purge prior branch snapshots on `--full-reindex` |
 | `static-analysis/README.md` | 2026-12-29 10:10 | Document Flyway-managed schema + `ddl-auto=validate` |
 
+## Incremental file indexing + unique file-per-project constraint (2026-12-29)
+
+Started the Fork-B (mutable branch-tip) incremental path with Option 1: `indexFile` stays a
+dumb file/line content indexer and emits a change set, while AST remains a separate,
+project-scoped stage. This step adds change-detection + cascade-delete logic to
+`FileIndexer.indexFile()` and the unique `(project_id, path)` constraint that makes
+lookup-and-replace safe.
+
+- **`indexFile` is now incremental.** It reads/hashes outside the tx, then in one per-file tx
+  looks up the stored `FileNode` by `(projectId, path)`; sha match → `UNCHANGED` (skipped); sha
+  mismatch → `graphDeleteService.deleteFile(oldId)` (cascade) then fresh insert → `MODIFIED`;
+  absent → insert → `NEW`. Files that disappeared from disk are cascade-deleted after the pass
+  via the new `findIdsByProjectId` projection. `indexAll` now returns per-kind counts plus the
+  `changed` (new + modified) list for the future AST stage.
+- **`V2__file_unique.sql`** adds `UNIQUE (project_id, path)` on `file_node` (a real `UNIQUE`
+  constraint, not just an index, so Hibernate `ddl-auto=validate` sees it); mirrored by
+  `@UniqueConstraint` on `FileNode`.
+- New `FileIndexerIncrementalTest` (Mockito + `ResourcelessTransactionManager`) covers NEW /
+  MODIFIED / UNCHANGED classification and the delete-on-change side effect.
+
+Not yet done (next): the actual Fork-B tip reuse — `resolveIndexSource` must reuse the latest
+snapshot for the branch (update commitSha/status in place) and `ProjectDiscoveryService` must
+find-or-create projects by path; otherwise the fresh project ids per run defeat the
+`(project_id, path)` lookup. Until then the incremental path only fires on re-runs of the same
+snapshot.
+
+### Change log (incremental + unique constraint)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/resources/db/migration/V2__file_unique.sql` | 2026-12-29 | New: `UNIQUE (project_id, path)` on `file_node` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/node/FileNode.java` | 2026-12-29 | `@UniqueConstraint uq_file_project_path` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/FileNodeRepository.java` | 2026-12-29 | Add `findIdsByProjectId` projection |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/FileIndexer.java` | 2026-12-29 | Incremental `indexFile` (classify + cascade delete), change set in result |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 | Log added/modified/unchanged/removed counts |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/FileIndexerIncrementalTest.java` | 2026-12-29 | New: NEW/MODIFIED/UNCHANGED + delete side-effect tests |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/FileIndexerTest.java` | 2026-12-29 | Update constructor for new `GraphDeleteService` param |
+
+## File-level AST status — drive incremental AST from the DB (2026-12-29)
+
+Decided B1: persist parse state on `FileNode` rather than passing an in-memory change list to the
+AST stage. `indexFile`'s cascade-delete-on-change already reinserts a fresh `FileNode` on
+new/changed files, so a `PENDING` default cleanly marks them as needing AST parsing; unchanged
+files keep their `PARSED`/`FAILED` state.
+
+- **`FileNode.astStatus`** (`@Enumerated(EnumType.STRING)`, `PENDING`/`PARSED`/`FAILED`, default
+  `PENDING`) added; `V3__file_ast_status.sql` backfills existing rows with `PENDING`.
+- **`FileNodeRepository.findByProjectIdAndAstStatus`** is the query the AST stage will use to find
+  its work per project.
+- **Removed the `changed` list** (`FileChange`/`FileChangeKind`/`FileIndexResult.changed`) — the DB
+  now carries the truth; `FileIndexResult` keeps only the aggregate counts.
+
+### Change log (file AST status)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/resources/db/migration/V3__file_ast_status.sql` | 2026-12-29 | Add `file_node.ast_status` (default `PENDING`) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/node/FileNode.java` | 2026-12-29 | Add `astStatus` enum field (`@Enumerated(STRING)`) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/FileNodeRepository.java` | 2026-12-29 | Add `findByProjectIdAndAstStatus` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/FileIndexer.java` | 2026-12-29 | Remove `changed` list + `FileChange`; keep counts |
+| `static-analysis/README.md` | 2026-12-29 | Document `ast_status` driving AST stage |
+
+## Fork-B mutable branch-tip — reuse the snapshot per branch (2026-12-29)
+
+Implemented the single-live-snapshot-per-branch (Fork B) so incremental indexing actually fires
+across commits. Previously `resolveIndexSource` created a fresh snapshot (and fresh projects) on
+every commit, so `FileIndexer`'s `(project_id, path)` lookup always missed and every file was NEW.
+
+- **`resolveIndexSource` now reuses the branch tip.** Same commit + `COMPLETED` → skip; otherwise
+  the latest snapshot for the branch is updated in place (commitSha, `RUNNING`, indexedAt, cleared
+  completedAt/errorMessage) and re-indexed. `--full-reindex` still purges the branch and starts a
+  fresh tip. A crashed `RUNNING` snapshot is reused/resumed (idempotent re-index).
+- **`ProjectDiscoveryService.persistTree` is idempotent.** Projects are find-or-created by
+  `(index_source, path)` so ids stay stable across runs; modules removed from the build are
+  cascade-deleted via the new `GraphDeleteService.deleteProject` (recursive CTE over `parent_id`).
+- **`V4__unique_branch_and_project.sql`** enforces one snapshot per `(repository_id, branch)` and
+  one project per `(index_source_id, path)`, deduping existing snapshots first.
+
+### Change log (mutable branch-tip)
+
+| File | Date/Time (EDT) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/resources/db/migration/V4__unique_branch_and_project.sql` | 2026-12-29 | Unique snapshot-per-branch + project-per-path; dedupe |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/node/IndexSourceNode.java` | 2026-12-29 | `@UniqueConstraint uq_index_source_branch` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/node/ProjectNode.java` | 2026-12-29 | `@UniqueConstraint uq_project_index_source_path` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/ProjectNodeRepository.java` | 2026-12-29 | `findByIndexSourceIdAndPath` + `findByIndexSourceId` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GraphDeleteService.java` | 2026-12-29 | `deleteProject` (recursive CTE) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ProjectDiscoveryService.java` | 2026-12-29 | Find-or-create projects + delete removed |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 | `resolveIndexSource` reuses branch tip |
+| `static-analysis/README.md` | 2026-12-29 | Document mutable branch-tip |
+
 
 

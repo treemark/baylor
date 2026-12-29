@@ -58,6 +58,14 @@ public class GraphDeleteService {
               SELECT fd.id FROM field_node fd JOIN class_node c ON fd.class_id = c.id WHERE c.file_id = :id
             )""";
 
+    private static final String DELETE_PROJECT = """
+            WITH RECURSIVE descendants AS (
+              SELECT id FROM project_node WHERE id = :id
+              UNION ALL
+              SELECT p.id FROM project_node p JOIN descendants d ON p.parent_id = d.id
+            )
+            DELETE FROM node WHERE id IN (SELECT id FROM descendants)""";
+
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transactionTemplate;
 
@@ -74,6 +82,11 @@ public class GraphDeleteService {
     /** Deletes a file and its subtree (lines, imports, classes, methods, fields). */
     public int deleteFile(UUID fileId) {
         return delete(DELETE_FILE, fileId);
+    }
+
+    /** Deletes a project and its whole subtree (child projects, files, lines, AST nodes). */
+    public int deleteProject(UUID projectId) {
+        return delete(DELETE_PROJECT, projectId);
     }
 
     private int delete(String sql, UUID id) {

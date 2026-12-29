@@ -91,8 +91,9 @@ public class IndexingService {
                     projectDiscoveryService.discover(indexSourceId, entry, root);
             FileIndexer.FileIndexResult result = fileIndexer.indexAll(root, projects);
             complete(indexSourceId, IndexStatus.COMPLETED, null);
-            log.info("Index complete for '{}': {} files, {} lines, {} file errors",
-                    entry.getName(), result.files(), result.lines(), result.errors());
+            log.info("Index complete for '{}': {} files ({} added, {} modified, {} unchanged, {} removed), {} lines, {} file errors",
+                    entry.getName(), result.files(), result.added(), result.modified(),
+                    result.unchanged(), result.deleted(), result.lines(), result.errors());
         } catch (Exception e) {
             complete(indexSourceId, IndexStatus.FAILED, e.getMessage());
             log.error("Index failed for '{}': {}", entry.getName(), e.getMessage(), e);
@@ -123,41 +124,44 @@ public class IndexingService {
             String branch = git != null && git.branch() != null ? git.branch() : "unknown";
             String commitSha = git != null ? git.commitSha() : null;
 
+            IndexSourceNode tip = indexSourceNodeRepository
+                    .findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(repositoryId, branch)
+                    .orElse(null);
+
             if (fullReindex) {
                 for (UUID stale : indexSourceNodeRepository.findIdsByRepositoryIdAndBranch(repositoryId, branch)) {
                     log.info("Full reindex: purging prior snapshot {} ({} node rows)",
                             stale, graphDeleteService.deleteIndexSource(stale));
                 }
-            } else {
-                IndexSourceNode existing = indexSourceNodeRepository
-                        .findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(repositoryId, branch)
-                        .orElse(null);
-                if (existing != null
-                        && Objects.equals(existing.getCommitSha(), commitSha)
-                        && existing.getStatus() == IndexStatus.COMPLETED) {
-                    log.info("Index source {} already complete @ {} (commit {}); skipping",
-                            existing.getId(), branch, commitSha);
-                    return new IndexSourceResult(existing.getId(), true);
-                }
+                tip = null;
+            } else if (tip != null
+                    && Objects.equals(tip.getCommitSha(), commitSha)
+                    && tip.getStatus() == IndexStatus.COMPLETED) {
+                log.info("Index source {} already complete @ {} (commit {}); skipping",
+                        tip.getId(), branch, commitSha);
+                return new IndexSourceResult(tip.getId(), true);
             }
 
-            IndexSourceNode indexSource = new IndexSourceNode();
-            indexSource.setRepository(repository);
-            indexSource.setBranch(branch);
-            indexSource.setCommitSha(commitSha);
-            indexSource.setRootPath(root.toString());
-            indexSource.setSourceType(IndexSourceNode.SourceType.LOCAL);
-            indexSource.setIndexedAt(Instant.now());
-            indexSource.setStatus(IndexStatus.RUNNING);
-            indexSource = indexSourceNodeRepository.save(indexSource);
-            log.info("Created index source {} @ {} (commit {})",
-                    indexSource.getId(), branch, commitSha);
-            return new IndexSourceResult(indexSource.getId(), false);
+            if (tip == null) {
+                tip = new IndexSourceNode();
+                tip.setRepository(repository);
+                tip.setBranch(branch);
+                tip.setSourceType(IndexSourceNode.SourceType.LOCAL);
+            }
+            tip.setCommitSha(commitSha);
+            tip.setRootPath(root.toString());
+            tip.setIndexedAt(Instant.now());
+            tip.setCompletedAt(null);
+            tip.setErrorMessage(null);
+            tip.setStatus(IndexStatus.RUNNING);
+            tip = indexSourceNodeRepository.save(tip);
+            log.info("Index source {} @ {} now indexing commit {}", tip.getId(), branch, commitSha);
+            return new IndexSourceResult(tip.getId(), false);
         });
     }
 
     /** Outcome of resolving an index source: either an existing, complete snapshot to skip,
-     *  or a fresh snapshot id to index into. */
+     *  or the branch-tip snapshot id to (re)index into. */
     private record IndexSourceResult(UUID id, boolean skip) {
     }
 

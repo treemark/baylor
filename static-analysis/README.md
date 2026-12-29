@@ -29,10 +29,16 @@ docker compose -f static-analysis/docker-compose.yml up -d
 JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :static-analysis:bootRun
 ```
 
-Re-running the same commit is a no-op (an existing `COMPLETED` snapshot is reused). Pass
-`--args='--full-reindex'` to force a fresh snapshot.
+Re-running the same commit is a no-op (an existing `COMPLETED` snapshot is reused). A new commit
+updates the branch's single live snapshot in place; pass `--args='--full-reindex'` to force a
+fresh snapshot.
 
 The schema is managed by Flyway (`src/main/resources/db/migration/V1__init.sql`); Hibernate runs
 in `ddl-auto=validate`. Foreign keys carry `ON DELETE CASCADE` (inheritance join, containment,
 edge source/target) and `ON DELETE SET NULL` (self-references), enabling bulk subtree deletes
-via `GraphDeleteService`.
+via `GraphDeleteService`. `file_node` has a `UNIQUE (project_id, path)` constraint (V2) so
+`FileIndexer` can replace a changed file's subtree in place during incremental runs. Each
+`FileNode` also carries an `ast_status` (`PENDING`/`PARSED`/`FAILED`) so the AST stage can find
+files that still need parsing by querying rather than from an in-memory change list. One live
+snapshot per `(repository, branch)` and one project per `(index source, path)` are enforced by
+`UNIQUE` constraints (V4).

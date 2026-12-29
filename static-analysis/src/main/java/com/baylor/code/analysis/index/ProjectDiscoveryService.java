@@ -14,8 +14,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -36,15 +38,18 @@ public class ProjectDiscoveryService {
 
     private final ProjectNodeRepository projectNodeRepository;
     private final IndexSourceNodeRepository indexSourceNodeRepository;
+    private final GraphDeleteService graphDeleteService;
     private final TransactionTemplate transactionTemplate;
     private final List<ProjectEnumerator> enumerators;
 
     public ProjectDiscoveryService(ProjectNodeRepository projectNodeRepository,
                                    IndexSourceNodeRepository indexSourceNodeRepository,
+                                   GraphDeleteService graphDeleteService,
                                    TransactionTemplate transactionTemplate,
                                    List<ProjectEnumerator> enumerators) {
         this.projectNodeRepository = projectNodeRepository;
         this.indexSourceNodeRepository = indexSourceNodeRepository;
+        this.graphDeleteService = graphDeleteService;
         this.transactionTemplate = transactionTemplate;
         this.enumerators = enumerators;
     }
@@ -72,30 +77,41 @@ public class ProjectDiscoveryService {
                                          ProjectNode.BuildTool buildTool,
                                          List<DiscoveredModule> modules) {
         IndexSourceNode indexSource = indexSourceNodeRepository.getReferenceById(indexSourceId);
+        String rootPath = root.toString();
 
-        ProjectNode rootProject = new ProjectNode();
+        // Find-or-create the synthetic root project so its id is stable across incremental runs.
+        ProjectNode rootProject = projectNodeRepository
+                .findByIndexSourceIdAndPath(indexSourceId, rootPath)
+                .orElseGet(() -> {
+                    ProjectNode node = new ProjectNode();
+                    node.setIndexSource(indexSource);
+                    node.setPath(rootPath);
+                    return node;
+                });
         rootProject.setName(entry.getName());
-        rootProject.setPath(root.toString());
         rootProject.setBuildTool(buildTool);
-        rootProject.setIndexSource(indexSource);
         projectNodeRepository.save(rootProject);
 
         List<ProjectRef> refs = new ArrayList<>();
         refs.add(new ProjectRef(rootProject.getId(), rootProject.getPath(), true));
 
-        if (modules.isEmpty()) {
-            return refs;
-        }
-
-        // First pass: create module nodes (parent unresolved), keyed by normalized dir.
+        // First pass: find-or-create module nodes (parent unresolved), keyed by normalized dir.
         Map<Path, ProjectNode> nodeByDir = new HashMap<>();
+        Set<String> discoveredPaths = new HashSet<>();
         for (DiscoveredModule module : modules) {
-            ProjectNode node = new ProjectNode();
+            Path dir = normalize(module.dir());
+            discoveredPaths.add(dir.toString());
+            ProjectNode node = projectNodeRepository
+                    .findByIndexSourceIdAndPath(indexSourceId, dir.toString())
+                    .orElseGet(() -> {
+                        ProjectNode n = new ProjectNode();
+                        n.setIndexSource(indexSource);
+                        n.setPath(dir.toString());
+                        return n;
+                    });
             node.setName(module.name());
-            node.setPath(module.dir().toString());
             node.setBuildTool(buildTool);
-            node.setIndexSource(indexSource);
-            nodeByDir.put(normalize(module.dir()), node);
+            nodeByDir.put(dir, node);
         }
 
         // Second pass: resolve parents and persist.
@@ -109,9 +125,25 @@ public class ProjectDiscoveryService {
             refs.add(new ProjectRef(node.getId(), node.getPath(), false));
         }
 
+        deleteRemovedProjects(indexSourceId, rootPath, discoveredPaths);
+
         log.info("Discovered {} project(s) for repository '{}' (build tool {})",
                 refs.size(), entry.getName(), buildTool);
         return refs;
+    }
+
+    /** Deletes projects under the index source whose path is no longer enumerated (a module
+     *  removed from the build), cascading to their files and AST. */
+    private void deleteRemovedProjects(UUID indexSourceId, String rootPath, Set<String> discoveredPaths) {
+        for (ProjectNode existing : projectNodeRepository.findByIndexSourceId(indexSourceId)) {
+            if (existing.getPath().equals(rootPath)) {
+                continue;
+            }
+            if (!discoveredPaths.contains(existing.getPath())) {
+                int rows = graphDeleteService.deleteProject(existing.getId());
+                log.info("Project removed from build: {} ({} node rows deleted)", existing.getPath(), rows);
+            }
+        }
     }
 
     private Path normalize(Path path) {

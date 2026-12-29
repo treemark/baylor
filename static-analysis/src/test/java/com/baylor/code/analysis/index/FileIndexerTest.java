@@ -23,7 +23,7 @@ class FileIndexerTest {
     Path tempDir;
 
     private final FileIndexer indexer =
-            new FileIndexer(null, null, null, new LanguageRegistry(), null);
+            new FileIndexer(null, null, null, new LanguageRegistry(), null, null);
 
     @Test
     void walkFallbackSkipsExcludedDirs() throws IOException {

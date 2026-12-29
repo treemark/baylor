@@ -25,8 +25,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
@@ -35,8 +39,11 @@ import java.util.stream.Stream;
  *
  * <p>File discovery prefers {@code git ls-files} (respects {@code .gitignore}) and falls
  * back to a plain directory walk when git is unavailable or fails. Each file is read and
- * hashed outside any transaction, then persisted (file + lines) in its own transaction so a
- * single bad file cannot roll back the whole run; per-file failures are counted.</p>
+ * hashed outside any transaction, then compared to the stored {@link FileNode} in a per-file
+ * transaction: unchanged files are skipped, changed files have their old subtree cascade-deleted
+ * before fresh rows are written, and files that disappeared from disk are deleted afterwards.
+ * The returned {@link FileIndexResult} reports per-kind counts; a changed or new file is reinserted
+ * with {@code ast_status = PENDING} so the AST stage can find it by querying.</p>
  */
 @Component
 public class FileIndexer {
@@ -51,17 +58,20 @@ public class FileIndexer {
     private final LineNodeRepository lineNodeRepository;
     private final ProjectNodeRepository projectNodeRepository;
     private final LanguageRegistry languageRegistry;
+    private final GraphDeleteService graphDeleteService;
     private final TransactionTemplate transactionTemplate;
 
     public FileIndexer(FileNodeRepository fileNodeRepository,
                        LineNodeRepository lineNodeRepository,
                        ProjectNodeRepository projectNodeRepository,
                        LanguageRegistry languageRegistry,
+                       GraphDeleteService graphDeleteService,
                        TransactionTemplate transactionTemplate) {
         this.fileNodeRepository = fileNodeRepository;
         this.lineNodeRepository = lineNodeRepository;
         this.projectNodeRepository = projectNodeRepository;
         this.languageRegistry = languageRegistry;
+        this.graphDeleteService = graphDeleteService;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -77,20 +87,33 @@ public class FileIndexer {
         List<Path> files = collectFiles(root);
         log.info("Collected {} file(s) under {}", files.size(), root);
 
-        long fileCount = 0;
+        Map<UUID, Set<UUID>> keptByProject = new HashMap<>();
+        long added = 0;
+        long modified = 0;
+        long unchanged = 0;
         long lineCount = 0;
         long errorCount = 0;
         for (Path file : files) {
             ProjectRef owner = assignProject(file, byPathDesc, rootProject);
             try {
-                lineCount += indexFile(file, root, owner);
-                fileCount++;
+                Outcome outcome = indexFile(file, root, owner);
+                lineCount += outcome.lines();
+                keptByProject.computeIfAbsent(owner.id(), k -> new HashSet<>()).add(outcome.fileId());
+                switch (outcome.kind()) {
+                    case NEW -> added++;
+                    case MODIFIED -> modified++;
+                    case UNCHANGED -> unchanged++;
+                }
             } catch (Exception e) {
                 errorCount++;
                 log.warn("Failed to index {}: {}", file, e.getMessage());
             }
         }
-        return new FileIndexResult(fileCount, lineCount, errorCount);
+
+        long deleted = deleteRemovedFiles(projects, keptByProject);
+        long fileCount = added + modified + unchanged;
+        return new FileIndexResult(fileCount, lineCount, errorCount,
+                added, modified, unchanged, deleted);
     }
 
     /**
@@ -175,8 +198,12 @@ public class FileIndexer {
         return rootProject;
     }
 
-    /** Reads + hashes the file outside a transaction, then persists it in one per-file tx. */
-    private int indexFile(Path file, Path root, ProjectRef project) {
+    /**
+     * Reads + hashes the file outside a transaction, then in one per-file transaction compares
+     * the hash to the stored {@link FileNode}: unchanged files are skipped, and a changed or new
+     * file has its old subtree cascade-deleted before fresh file + line rows are written.
+     */
+    Outcome indexFile(Path file, Path root, ProjectRef project) {
         byte[] bytes;
         try {
             bytes = Files.readAllBytes(file);
@@ -185,19 +212,49 @@ public class FileIndexer {
         }
 
         List<String> lines = readLines(bytes);
+        String sha = sha256(bytes);
+        String relPath = root.relativize(file).toString();
+        String language = languageRegistry.languageFor(extension(file));
 
-        transactionTemplate.executeWithoutResult(status -> {
+        return transactionTemplate.execute(status -> {
+            FileNode existing = fileNodeRepository.findByProjectIdAndPath(project.id(), relPath)
+                    .orElse(null);
+            if (existing != null && sha.equals(existing.getSha256())) {
+                return new Outcome(existing.getId(), FileChangeKind.UNCHANGED, lines.size());
+            }
+            if (existing != null) {
+                log.debug("Replacing changed file {} (sha {} -> {})", relPath, existing.getSha256(), sha);
+                graphDeleteService.deleteFile(existing.getId());
+            }
             ProjectNode projectRef = projectNodeRepository.getReferenceById(project.id());
             FileNode node = new FileNode();
             node.setProject(projectRef);
-            node.setPath(root.relativize(file).toString());
-            node.setLanguage(languageRegistry.languageFor(extension(file)));
-            node.setSha256(sha256(bytes));
+            node.setPath(relPath);
+            node.setLanguage(language);
+            node.setSha256(sha);
             node.setLineCount(lines.size());
             fileNodeRepository.save(node);
             persistLines(lines, node);
+            FileChangeKind kind = existing == null ? FileChangeKind.NEW : FileChangeKind.MODIFIED;
+            return new Outcome(node.getId(), kind, lines.size());
         });
-        return lines.size();
+    }
+
+    /** Deletes {@link FileNode} rows whose on-disk file disappeared since the last index,
+     *  cascading to their line/AST subtrees. Files seen in this run are in {@code keptByProject}. */
+    private long deleteRemovedFiles(List<ProjectRef> projects, Map<UUID, Set<UUID>> keptByProject) {
+        long deleted = 0;
+        for (ProjectRef project : projects) {
+            Set<UUID> kept = keptByProject.getOrDefault(project.id(), Set.of());
+            for (UUID existing : fileNodeRepository.findIdsByProjectId(project.id())) {
+                if (!kept.contains(existing)) {
+                    int rows = graphDeleteService.deleteFile(existing);
+                    log.debug("Deleted removed file {} ({} node rows)", existing, rows);
+                    deleted++;
+                }
+            }
+        }
+        return deleted;
     }
 
     private List<String> readLines(byte[] bytes) {
@@ -253,6 +310,16 @@ public class FileIndexer {
         return idx > 0 ? name.substring(idx + 1).toLowerCase() : "";
     }
 
-    public record FileIndexResult(long files, long lines, long errors) {
+    enum FileChangeKind {
+        NEW,
+        MODIFIED,
+        UNCHANGED
+    }
+
+    public record FileIndexResult(long files, long lines, long errors,
+                                  long added, long modified, long unchanged, long deleted) {
+    }
+
+    record Outcome(UUID fileId, FileChangeKind kind, int lines) {
     }
 }
