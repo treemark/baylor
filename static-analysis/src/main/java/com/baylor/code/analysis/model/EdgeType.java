@@ -9,5 +9,6 @@ public enum EdgeType {
     CALLS,
     IMPLEMENTS,
     REFERENCES_FIELD,
-    DEPENDS_ON_LIBRARY
+    DEPENDS_ON_LIBRARY,
+    ANNOTATES
 }

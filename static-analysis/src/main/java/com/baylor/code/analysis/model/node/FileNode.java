@@ -6,14 +6,16 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 /**
- * A source file within a project. {@code sha256} drives incremental reindexing.
+ * A source file within a project. {@code sha256} drives incremental reindexing; {@code astStatus}
+ * records whether the file's AST (classes/methods/fields) has been parsed, driving incremental
+ * AST parsing.
  */
 @Entity
 @DiscriminatorValue("FILE")
 @Table(name = "file_node", indexes = {
     @Index(name = "idx_file_project", columnList = "project_id"),
     @Index(name = "idx_file_path", columnList = "path")
-})
+}, uniqueConstraints = @UniqueConstraint(name = "uq_file_project_path", columnNames = {"project_id", "path"}))
 public class FileNode extends Node {
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -32,6 +34,10 @@ public class FileNode extends Node {
 
     @Column(name = "line_count")
     private Integer lineCount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ast_status", nullable = false)
+    private AstStatus astStatus = AstStatus.PENDING;
 
     @Override
     public NodeType getNodeType() {
@@ -76,5 +82,20 @@ public class FileNode extends Node {
 
     public void setLineCount(Integer lineCount) {
         this.lineCount = lineCount;
+    }
+
+    public AstStatus getAstStatus() {
+        return astStatus;
+    }
+
+    public void setAstStatus(AstStatus astStatus) {
+        this.astStatus = astStatus;
+    }
+
+    /** AST parse lifecycle for this file, driving incremental AST indexing. */
+    public enum AstStatus {
+        PENDING,
+        PARSED,
+        FAILED
     }
 }

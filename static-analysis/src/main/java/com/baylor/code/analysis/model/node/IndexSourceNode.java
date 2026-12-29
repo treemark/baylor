@@ -18,7 +18,7 @@ import java.time.Instant;
     @Index(name = "idx_index_source_repository", columnList = "repository_id"),
     @Index(name = "idx_index_source_branch", columnList = "branch"),
     @Index(name = "idx_index_source_status", columnList = "status")
-})
+}, uniqueConstraints = @UniqueConstraint(name = "uq_index_source_branch", columnNames = {"repository_id", "branch"}))
 public class IndexSourceNode extends Node {
 
     @ManyToOne(fetch = FetchType.LAZY)
