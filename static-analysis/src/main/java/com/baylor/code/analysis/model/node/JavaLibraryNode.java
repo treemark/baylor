@@ -27,6 +27,11 @@ public class JavaLibraryNode extends Node {
 
     private String version;
 
+    /** Version the build tool resolved to (after conflict resolution); identity is
+     *  (group_id, artifact_id, resolved_version). */
+    @Column(name = "resolved_version")
+    private String resolvedVersion;
+
     @Override
     public NodeType getNodeType() {
         return NodeType.JAVA_LIBRARY;
@@ -54,5 +59,13 @@ public class JavaLibraryNode extends Node {
 
     public void setVersion(String version) {
         this.version = version;
+    }
+
+    public String getResolvedVersion() {
+        return resolvedVersion;
+    }
+
+    public void setResolvedVersion(String resolvedVersion) {
+        this.resolvedVersion = resolvedVersion;
     }
 }

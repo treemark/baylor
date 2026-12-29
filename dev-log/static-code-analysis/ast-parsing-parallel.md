@@ -89,12 +89,16 @@ Model (resolved):
     `compileOnly`, `runtimeOnly`, `testImplementation`, `annotationProcessor`; Maven maps its
     `<scope>` (compile/provided/runtime/test) here too.
   - `scope` (`LibraryScope` enum) — normalized from `configuration`: `COMPILE` (compileOnly),
-    `RUNTIME` (runtimeOnly), `BOTH` (implementation/api), `TEST`
+    `RUNTIME` (runtimeOnly), `TEST`
     (testImplementation/testCompileOnly/testRuntimeOnly — distinguished, not folded),
-    `ANNOTATION_PROCESSOR` (annotationProcessor/kapt).
+    `ANNOTATION_PROCESSOR` (annotationProcessor/kapt). A dual compile+runtime configuration
+    (`implementation`, `api`) is recorded as **two** edges — one `COMPILE` and one `RUNTIME` —
+    so there is no `BOTH` value.
   - `direct` (boolean) — true for depth-1 (direct) deps, false for transitive (omega's `direct`).
-- Granularity matches omega: one edge per (project, library, configuration); a library on
-  multiple configurations yields multiple edges.
+- Granularity: one edge per (project, library, configuration, scope); a dual-role configuration
+  (`implementation`/`api`) yields two edges (COMPILE + RUNTIME), and a library on multiple
+  configurations yields further edges. Edge sets are wiped per project before re-enumeration
+  (delete-by-project then insert) so removed edges are detected on re-runs.
 
 ### Per-project type solver (not shared)
 The symbol solver is only needed for resolution (steps 3–4), not structural emission. It is
@@ -186,7 +190,10 @@ fix); per-file parse failure → `FAILED`.
 - V6: `ALTER TABLE edge ADD COLUMN target_ref VARCHAR(1000);` (nullable).
 - V7: `ALTER TABLE java_library_node ADD COLUMN resolved_version VARCHAR(255);` +
   `ALTER TABLE depends_on_library_edge ADD COLUMN configuration VARCHAR(255);` +
-  `ADD COLUMN direct BOOLEAN;` + backfill `scope` to enum values (COMPILE/RUNTIME/BOTH/TEST/ANNOTATION_PROCESSOR).
+  `ADD COLUMN direct BOOLEAN NOT NULL DEFAULT false;` + `UNIQUE (group_id, artifact_id,
+  resolved_version)` on the library. `scope` stays a varchar column holding the `LibraryScope`
+  enum name — no backfill (no rows yet). No `BOTH` scope value: dual-role configurations
+  (`implementation`/`api`) emit two edges (COMPILE + RUNTIME).
 
 ### IndexingService wiring
 After `fileIndexer.indexAll(...)`: load projects (`ProjectNodeRepository.findByIndexSourceId`),
@@ -244,4 +251,47 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 14:30 | Design: parallel compile→parse→resolve (3 in-thread + barrier) |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 14:45 | Added dependency-enumeration step (GradleDependencyParser) + scope/resolvedVersion gap |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 14:51 | Finalized decisions (A / A2 / resolvedVersion / direct) + full implementation spec |
+| `static-analysis/src/main/resources/db/migration/V6__edge_target_ref.sql` | 2026-12-29 15:05 | New: `edge.target_ref varchar(1000)` — deferrable edge target string |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/Edge.java` | 2026-12-29 15:05 | Add nullable `targetRef` (`@Column target_ref`) + accessors |
+| `static-analysis/src/main/resources/db/migration/V7__library_scope.sql` | 2026-12-29 15:10 | New: `resolved_version`; edge `configuration`/`direct`; unique library coordinate |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/LibraryScope.java` | 2026-12-29 15:10 | New enum (COMPILE/RUNTIME/BOTH/TEST/ANNOTATION_PROCESSOR) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/DependsOnLibraryEdge.java` | 2026-12-29 15:10 | `scope` → `LibraryScope` enum; add `configuration` + `direct` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/node/JavaLibraryNode.java` | 2026-12-29 15:10 | Add `resolvedVersion` + accessors |
+| `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/LibraryScope.java` | 2026-12-29 15:15 | Remove `BOTH`; dual-role configs record two edges (COMPILE + RUNTIME) |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 15:15 | Scope-model revision: no `BOTH`; wipe-then-reinsert edge strategy |
+
+## Implementation — Step 1: Edge.targetRef (deferred edge target string)
+
+Added the nullable `target_ref` string to the base `edge` table (V6) and the matching `targetRef`
+field on `Edge`, so the three language-neutral edges (`CALLS`, `IMPLEMENTS`, `REFERENCES_FIELD`)
+now carry an unresolved FQN/signature to resolve *to* in the final pass (mirroring
+`AnnotatesEdge.annotation_fqn`). `target_id` stays authoritative when resolvable; `target_ref`
+remains as provenance. `:static-analysis:compileJava` green. No row backfill — no edges exist yet.
+
+## Implementation — Step 2: Library scope model (V7)
+
+Added `LibraryScope` enum (`COMPILE`/`RUNTIME`/`BOTH`/`TEST`/`ANNOTATION_PROCESSOR`), moved
+`DependsOnLibraryEdge.scope` from `String` to `@Enumerated(STRING) LibraryScope` (no production
+callers existed), and added `configuration` (raw build-tool scope name) + `direct` (boolean,
+`NOT NULL DEFAULT false`) to the edge. `JavaLibraryNode` gained `resolvedVersion`; identity is
+`(group_id, artifact_id, resolved_version)`, enforced by a new `UNIQUE` constraint (V7) so the
+concurrent find-or-create in `JavaLibraryNodeRepository` (later step) can't create duplicate
+library nodes across parallel workers. `:static-analysis:compileJava` green.
+
+### Revision — scope model: no `BOTH`; wipe-then-reinsert edges
+
+Struck `BOTH` from `LibraryScope`. A dual compile+runtime configuration (`implementation`,
+`api`) is recorded as **two** edges — one `COMPILE`, one `RUNTIME` — because the per-
+`--configuration` Gradle query makes each dependency's role unambiguous (it's an
+`implementation` dep, which sits on both classpaths). `TEST` stays a distinct value (not split).
+Edge granularity is therefore one edge per `(project, library, configuration, scope)`.
+
+Edge deletion strategy: **wipe per project, then re-insert** (omega's delete-by-project then
+insert). This is required because edges are subtle and their source/target nodes change over
+time — without wiping, an edge that was removed from the build would never be detected. No
+UNIQUE constraint was added on the edge: `source_id`/`target_id` live on the parent `edge`
+table under JOINED inheritance, so a cross-table unique on `(source, target, configuration,
+scope)` isn't expressible without denormalizing; the wipe-then-reinsert plus the V7 library
+`UNIQUE (group_id, artifact_id, resolved_version)` are the dedupe safeguards.
+
 

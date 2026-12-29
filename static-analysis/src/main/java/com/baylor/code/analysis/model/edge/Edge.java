@@ -39,6 +39,14 @@ public abstract class Edge extends BaseEntity {
     @Column(name = "target_id")
     private UUID targetId;
 
+    /**
+     * Deferred/unresolved target reference (FQN or signature) mirroring {@link #targetId}. Set
+     * when the edge target is not yet resolved to a node id; the final resolution pass uses it
+     * to find the target. Kept as authoritative provenance even after {@code targetId} is set.
+     */
+    @Column(name = "target_ref", length = 1000)
+    private String targetRef;
+
     /** The discriminator value for this concrete subtype (mirrors {@code edge.edge_type}). */
     public abstract EdgeType getEdgeType();
 
@@ -56,5 +64,13 @@ public abstract class Edge extends BaseEntity {
 
     public void setTargetId(UUID targetId) {
         this.targetId = targetId;
+    }
+
+    public String getTargetRef() {
+        return targetRef;
+    }
+
+    public void setTargetRef(String targetRef) {
+        this.targetRef = targetRef;
     }
 }
