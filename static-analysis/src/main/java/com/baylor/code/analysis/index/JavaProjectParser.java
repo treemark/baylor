@@ -32,15 +32,21 @@ public class JavaProjectParser implements ProjectParser {
     private final FileNodeRepository fileNodeRepository;
     private final ProjectNodeRepository projectNodeRepository;
     private final JavaStructureParser structureParser;
+    private final GradleDependencyParser gradleDependencyParser;
+    private final ReferenceResolver referenceResolver;
 
     public JavaProjectParser(ProjectCompilationService compilationService,
                              FileNodeRepository fileNodeRepository,
                              ProjectNodeRepository projectNodeRepository,
-                             JavaStructureParser structureParser) {
+                             JavaStructureParser structureParser,
+                             GradleDependencyParser gradleDependencyParser,
+                             ReferenceResolver referenceResolver) {
         this.compilationService = compilationService;
         this.fileNodeRepository = fileNodeRepository;
         this.projectNodeRepository = projectNodeRepository;
         this.structureParser = structureParser;
+        this.gradleDependencyParser = gradleDependencyParser;
+        this.referenceResolver = referenceResolver;
     }
 
     @Override
@@ -81,10 +87,15 @@ public class JavaProjectParser implements ProjectParser {
                     "compiled output missing: " + compiledOutput);
         }
 
-        // 4. Structural emit (step 1): parse each PENDING file.
-        // TODO Step 6: step 2 dependency enumeration, step 3 intra-project resolution,
-        //  step 4 external jar resolution.
-        return emitStructure(project, pending);
+        // 4. Structural emit (step 1), then step 2 (dependencies) and step 3 (intra-project
+        //    resolution). Step 4 (external jar refs) is deferred; step 5 (cross-project) runs once
+        //    per index source after the barrier, in IndexingService.
+        ParseResult result = emitStructure(project, pending);
+        if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
+            gradleDependencyParser.parse(project);
+        }
+        referenceResolver.resolveIntraProject(project.getId());
+        return result;
     }
 
     /** Compiled classes root: Gradle {@code build/classes/java/main}, Maven {@code target/classes}. */

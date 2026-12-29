@@ -238,16 +238,13 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 
 ## Recommended next steps
 
-1. `V6__edge_target_ref.sql` + `Edge.targetRef`.
-2. `V7__library_scope.sql` (library `resolved_version`; edge `configuration`/`direct`/`scope` enum)
-   + `LibraryScope` enum + `JavaLibraryNode.resolvedVersion` + `DependsOnLibraryEdge` fields.
-3. `IndexerExecutorConfig` + `application.yml` `static-analysis.indexer.threads: 4`.
-4. `ProjectParser` seam + `ProjectParserService` + `JavaProjectParser` (steps 1–4 wiring,
-   placeholder structural emitter).
-5. Port `JavaStructureParser` (step 1) for review.
-6. Port `GradleDependencyParser` (step 2) + `GradleClasspathResolver` (step 4) +
-   `ReferenceResolver` (steps 3–5).
-7. `IndexingService` wiring + tests.
+1. `IndexingService` wiring + tests — submit projects to the executor, await futures, run
+   `ReferenceResolver.resolveCrossProject(indexSourceId)` after the barrier, mark COMPLETED/FAILED.
+2. Step 4 (external jar refs): wire `GradleClasspathResolver` into `ReferenceResolver` and
+   materialize library-backed `JavaClassNode`s for external superclasses/interfaces (deferred with
+   the symbol-solver work).
+3. `CALLS` / `REFERENCES_FIELD` edge extraction in `JavaStructureParser` + their resolution.
+4. Maven dependency enumeration (Gradle-only this pass).
 
 ## Change log
 
@@ -280,6 +277,22 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaStructureParser.java` | 2026-12-29 15:50 | New: structural emitter (imports/classes/methods/params/fields + Annotates/Implements edges) |
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaProjectParser.java` | 2026-12-29 15:50 | Wire `JavaStructureParser` into step 4 (replace placeholder) |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 16:05 | Clarify: `ReferenceResolver` re-resolves FQNs via compiler output; cross-check source-derived FQNs |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaLibraryNodeRepository.java` | 2026-12-29 16:53 | New: find-by-coordinate (find-or-create in service) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/DependsOnLibraryEdgeRepository.java` | 2026-12-29 16:53 | New: native wipe by source_id (edge_type discriminator) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaLibraryNodeService.java` | 2026-12-29 16:53 | New: synchronized find-or-create (own committed tx + unique-violation retry) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GradlePaths.java` | 2026-12-29 16:53 | New: build root / colon path / gradlew helpers |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GradleDependencyParser.java` | 2026-12-29 16:53 | New: step 2 — gradle dependencies → libraries + DependsOnLibraryEdge |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GradleClasspathResolver.java` | 2026-12-29 16:53 | New: step 4 jar paths via init-script (cache fallback dropped) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ReferenceResolver.java` | 2026-12-29 16:53 | New: steps 3/5 — FQN → id (superclass/return_type/implements/annotates) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaClassNodeRepository.java` | 2026-12-29 16:53 | Add findByProjectId/findByIndexSourceId + unresolved-superclass + findByKind |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaMethodNodeRepository.java` | 2026-12-29 16:53 | Add unresolved return-type queries (project + index source) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/ImplementsEdgeRepository.java` | 2026-12-29 16:53 | Add native unresolved-target queries (project + index source) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/AnnotatesEdgeRepository.java` | 2026-12-29 16:53 | Add findUnresolved |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaProjectParser.java` | 2026-12-29 16:53 | Wire step 2 (deps) + step 3 (intra-project resolution) |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/GradleDependencyParserTest.java` | 2026-12-29 16:53 | New: fixture parse + scope mapping |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/GradleClasspathResolverTest.java` | 2026-12-29 16:53 | New: CLASSPATH_JAR marker filtering |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/ReferenceResolverTest.java` | 2026-12-29 16:53 | New: FQN → id resolution with mocked repos |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 16:53 | Record Step 6 implementation |
 
 ## Implementation — Step 1: Edge.targetRef (deferred edge target string)
 
@@ -355,6 +368,31 @@ level is `POPULAR` (JavaParser 3.25.10 maxes at `JAVA_18`; per-project `release`
 deferred to Step 6). `JavaProjectParser` now resolves each PENDING file's absolute path via the
 new scalar `findIndexSourceRootPathById` and counts parsed/failed. `:static-analysis:compileJava`
 and `:static-analysis:test` green (13 tests).
+
+## Implementation — Step 6: dependency enumeration + reference resolution
+
+Ported omega's `GradleDependencyParser` (step 2) and `GradleClasspathResolver` (step 4, minus the
+Gradle-cache fallback), and added a new `ReferenceResolver` (steps 3/5), wired into
+`JavaProjectParser`:
+
+- `GradleDependencyParser` runs `./gradlew <:path>:dependencies --configuration <cfg> -q` for each
+  of the 9 standard configurations, parses the resolved tree (coordinate, `-> resolved` version,
+  depth/direct, skipping project + `(c)` constraint entries), and emits one `JavaLibraryNode` per
+  `(group_id, artifact_id, resolved_version)` plus a `DependsOnLibraryEdge` per
+  `(project, library, configuration, scope)`. `implementation`/`api` yield two edges (COMPILE +
+  RUNTIME); `test*` → TEST; `annotationProcessor`/`kapt` → ANNOTATION_PROCESSOR. Edges are wiped
+  per project then re-inserted.
+- `JavaLibraryNodeService` is a synchronized find-or-create that commits each new library in its
+  own transaction (parallel workers dedupe via the committed row + the V7 UNIQUE constraint).
+- `GradleClasspathResolver` writes a temp init-script printing `CLASSPATH_JAR:` lines and caches
+  jar paths per colon path; the global-cache fallback was dropped per review.
+- `ReferenceResolver` resolves deferred refs by FQN (DB lookup, no symbol solver): `superclass_id`,
+  `return_type_id`, and `ImplementsEdge`/`AnnotatesEdge` targets. `resolveIntraProject` (step 3)
+  runs per project; `resolveCrossProject` (step 5) runs per index source (wired in the next step).
+  External/library targets stay provenance strings (null FK) — library-backed `JavaClassNode`
+  materialization and the symbol-solver cross-check are deferred.
+
+`:static-analysis:compileJava` and `:static-analysis:test` green (21 tests).
 
 
 
