@@ -1,3 +1,7 @@
+static-analysis:
+  indexer:
+    threads: 4
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/static_analysis

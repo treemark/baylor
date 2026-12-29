@@ -17,4 +17,8 @@ public interface ProjectNodeRepository extends JpaRepository<ProjectNode, UUID> 
 
     @Query("select p from ProjectNode p where p.indexSource.id = :indexSourceId")
     List<ProjectNode> findByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
+
+    /** Scalar lookup of the index source's repo root, for reconstructing absolute file paths. */
+    @Query("select p.indexSource.rootPath from ProjectNode p where p.id = :id")
+    Optional<String> findIndexSourceRootPathById(@Param("id") UUID id);
 }

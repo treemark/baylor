@@ -104,7 +104,9 @@ Model (resolved):
 The symbol solver is only needed for resolution (steps 3–4), not structural emission. It is
 built locally per `parse()` call: `ReflectionTypeSolver(false)` + `JavaParserTypeSolver
 (src/main/java)` + a classloader-backed solver over the compiled output + (step 4) `JarTypeSolver`
-over dependency jars. No shared mutable context.
+over dependency jars. No shared mutable context. `ReferenceResolver` uses this solver to
+re-resolve type references against the compiler's output (compiled `.class` files + dependency
+jars) and treats those as authoritative; source-derived FQNs are cross-checked, not trusted.
 
 ### Concurrency & transactions
 `TransactionTemplate` is stateless/thread-safe (delegates to `PlatformTransactionManager`, which
@@ -140,7 +142,10 @@ Resolution sources, in order: (a) DB lookup by fqn scoped to the index source (i
 step 3, cross-project in step 5); (b) dependency jars from the build tool's classpath (step 4,
 external → `JavaLibraryNode` + library-backed `JavaClassNode` + `DependsOnLibraryEdge`); (c)
 compiled `.class` files from the compile stage (internal refs not in source, e.g. generated code
-or sibling-module output).
+or sibling-module output). Every source-derived FQN (step 1's import-resolved strings) is
+cross-checked against the compiler-resolved FQN the solver produces; when they differ (wildcard
+imports, static imports on enums, ...), the compiler-resolved FQN wins. The import-guessed
+string is provenance only, never the resolution key.
 
 ## AST emission (Java) — structural step 1
 
@@ -259,6 +264,22 @@ timeout, aggregate counts, run `ReferenceResolver` step 5 (cross-project), then 
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/node/JavaLibraryNode.java` | 2026-12-29 15:10 | Add `resolvedVersion` + accessors |
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/LibraryScope.java` | 2026-12-29 15:15 | Remove `BOTH`; dual-role configs record two edges (COMPILE + RUNTIME) |
 | `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 15:15 | Scope-model revision: no `BOTH`; wipe-then-reinsert edge strategy |
+| `static-analysis/src/main/java/com/baylor/code/analysis/config/IndexerExecutorConfig.java` | 2026-12-29 15:22 | New: fixed 4-thread `ThreadPoolExecutor` bean (named daemon threads) |
+| `static-analysis/src/main/resources/application.yml` | 2026-12-29 15:22 | Add `static-analysis.indexer.threads: 4` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ProjectParser.java` | 2026-12-29 15:28 | New: parser seam (`supports`/`parse`) + `ParseResult` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/ProjectParserService.java` | 2026-12-29 15:28 | New: dispatcher over `List<ProjectParser>` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaProjectParser.java` | 2026-12-29 15:28 | New: steps 1–4 wiring (placeholder structural emitter) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaClassNodeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `JavaClassNode` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaMethodNodeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `JavaMethodNode` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaParameterNodeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `JavaParameterNode` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaFieldNodeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `JavaFieldNode` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/JavaImportNodeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `JavaImportNode` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/AnnotatesEdgeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `AnnotatesEdge` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/ImplementsEdgeRepository.java` | 2026-12-29 15:50 | New: `JpaRepository` for `ImplementsEdge` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/ProjectNodeRepository.java` | 2026-12-29 15:50 | Add scalar `findIndexSourceRootPathById` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaStructureParser.java` | 2026-12-29 15:50 | New: structural emitter (imports/classes/methods/params/fields + Annotates/Implements edges) |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaProjectParser.java` | 2026-12-29 15:50 | Wire `JavaStructureParser` into step 4 (replace placeholder) |
+| `dev-log/static-code-analysis/ast-parsing-parallel.md` | 2026-12-29 16:05 | Clarify: `ReferenceResolver` re-resolves FQNs via compiler output; cross-check source-derived FQNs |
 
 ## Implementation — Step 1: Edge.targetRef (deferred edge target string)
 
@@ -293,5 +314,47 @@ UNIQUE constraint was added on the edge: `source_id`/`target_id` live on the par
 table under JOINED inheritance, so a cross-table unique on `(source, target, configuration,
 scope)` isn't expressible without denormalizing; the wipe-then-reinsert plus the V7 library
 `UNIQUE (group_id, artifact_id, resolved_version)` are the dedupe safeguards.
+
+## Implementation — Step 3: Indexer executor config
+
+Added `config/IndexerExecutorConfig`: a `@Bean ExecutorService` that is a
+`ThreadPoolExecutor(core=max, 0L keep-alive, LinkedBlockingQueue, named daemon threads
+"indexer-ast-%d")`, sized by `@Value("${static-analysis.indexer.threads:4}")`, with
+`destroyMethod = "shutdownNow"` on context close (the `@PreDestroy shutdown` from the spec,
+expressed via Spring's bean `destroyMethod`). `application.yml` gained the
+`static-analysis.indexer.threads: 4` property. `:static-analysis:compileJava` green.
+
+## Implementation — Step 4: ProjectParser seam + dispatcher + JavaProjectParser
+
+Added the parser seam mirroring the compiler seam:
+- `index/ProjectParser` — `supports(ProjectNode)` / `parse(ProjectNode)` + nested
+  `record ParseResult(UUID projectId, boolean success, int filesParsed, int filesFailed,
+  String errorMessage)`.
+- `index/ProjectParserService` — dispatcher over `List<ProjectParser>`, throws when no parser
+  matches (mirrors `ProjectCompilationService`).
+- `index/JavaProjectParser` — `@Component implements ProjectParser`. `supports` = buildTool
+  GRADLE/MAVEN, else `src/main/java` marker fallback. `parse` implements the per-project flow:
+  skip when no PENDING files → compile gate (failure leaves files PENDING) → verify compiled
+  output → placeholder `emitStructure` (replaced by `JavaStructureParser` in Step 5) → return
+  `ParseResult`. Reads only scalar `ProjectNode` fields (id/path/buildTool/name); steps 2–4 are
+  marked TODO for Step 6. `:static-analysis:compileJava` green.
+
+## Implementation — Step 5: structural emitter (`JavaStructureParser`)
+
+Ported omega's `JavaStructureParser` as a **plain-JavaParser** structural emitter (no symbol
+solver). `JavaStructureParser.parse(fileId, absolutePath)` parses one file, builds transient
+emission holders outside any transaction, then persists in **one per-file transaction**:
+re-attaches the `FileNode` via `fileNodeRepository.getReferenceById(fileId)` (child FKs never
+point at the detached instance), saves imports → classes → methods → parameters → fields, emits
+`AnnotatesEdge` (annotation FQN + best-effort JSON member values) and `ImplementsEdge`
+(`targetRef` = interface FQN), then marks the file `PARSED` (or `FAILED`). Handles
+class/interface/enum/record/annotation, nested types, constructors, annotation members. FQNs are
+import-resolved (import map + `java.lang` heuristic + same-package fallback); self-FKs
+(`superclass_id`/`return_type_id`/`overridden_method_id`) stay null for the resolver. Language
+level is `POPULAR` (JavaParser 3.25.10 maxes at `JAVA_18`; per-project `release` detection
+deferred to Step 6). `JavaProjectParser` now resolves each PENDING file's absolute path via the
+new scalar `findIndexSourceRootPathById` and counts parsed/failed. `:static-analysis:compileJava`
+and `:static-analysis:test` green (13 tests).
+
 
 
