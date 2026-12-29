@@ -27,11 +27,11 @@ rows.
 
 ## Recommended next steps
 
-- AST parsing stage: JavaParser → `ClassNode`/`MethodNode`/`FieldNode`/`ImportNode` (reuse omega's
-  `JavaStructureParser` as reference), then edges (`CallsEdge`, `ImplementsEdge`,
+- AST parsing stage: JavaParser → `JavaClassNode`/`JavaMethodNode`/`JavaFieldNode`/`JavaImportNode`
+  (reuse omega's `JavaStructureParser` as reference), then edges (`CallsEdge`, `ImplementsEdge`,
   `ReferencesFieldEdge`).
 - Dependency stage: `ProcessBuilder` → `./gradlew dependencies` / `mvn dependency:tree` →
-  `LibraryNode` + `DependsOnLibraryEdge`.
+  `JavaLibraryNode` + `DependsOnLibraryEdge`.
 - Incremental reindex: diff `FileNode.sha256` against DB; `--full-reindex` to drop/rebuild
   (schema is already in place for this).
 - Parallelism/batching for the larger Maven monorepo (bounded `TaskExecutor`, stateless session,

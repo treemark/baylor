@@ -34,13 +34,13 @@ public class GraphDeleteService {
               UNION
               SELECT l.id FROM line_node l JOIN file_node f ON l.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
               UNION
-              SELECT i.id FROM import_node i JOIN file_node f ON i.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
+              SELECT i.id FROM java_import_node i JOIN file_node f ON i.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
               UNION
-              SELECT c.id FROM class_node c JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
+              SELECT c.id FROM java_class_node c JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
               UNION
-              SELECT m.id FROM method_node m JOIN class_node c ON m.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
+              SELECT m.id FROM java_method_node m JOIN java_class_node c ON m.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
               UNION
-              SELECT fd.id FROM field_node fd JOIN class_node c ON fd.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
+              SELECT fd.id FROM java_field_node fd JOIN java_class_node c ON fd.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
             )""";
 
     private static final String DELETE_FILE = """
@@ -49,13 +49,13 @@ public class GraphDeleteService {
               UNION
               SELECT id FROM line_node WHERE file_id = :id
               UNION
-              SELECT id FROM import_node WHERE file_id = :id
+              SELECT id FROM java_import_node WHERE file_id = :id
               UNION
-              SELECT id FROM class_node WHERE file_id = :id
+              SELECT id FROM java_class_node WHERE file_id = :id
               UNION
-              SELECT m.id FROM method_node m JOIN class_node c ON m.class_id = c.id WHERE c.file_id = :id
+              SELECT m.id FROM java_method_node m JOIN java_class_node c ON m.class_id = c.id WHERE c.file_id = :id
               UNION
-              SELECT fd.id FROM field_node fd JOIN class_node c ON fd.class_id = c.id WHERE c.file_id = :id
+              SELECT fd.id FROM java_field_node fd JOIN java_class_node c ON fd.class_id = c.id WHERE c.file_id = :id
             )""";
 
     private static final String DELETE_PROJECT = """

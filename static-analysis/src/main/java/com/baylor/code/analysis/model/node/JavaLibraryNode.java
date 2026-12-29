@@ -8,16 +8,16 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 /**
- * An external library/artifact, identified by Maven coordinates. Shared across
+ * A Java external library/artifact, identified by Maven coordinates. Shared across
  * projects via {@link com.baylor.code.analysis.model.edge.DependsOnLibraryEdge};
  * the dependency scope lives on the edge, not here.
  */
 @Entity
-@DiscriminatorValue("LIBRARY")
-@Table(name = "library_node", indexes = {
-    @Index(name = "idx_library_coordinate", columnList = "group_id, artifact_id")
+@DiscriminatorValue("JAVA_LIBRARY")
+@Table(name = "java_library_node", indexes = {
+    @Index(name = "idx_java_library_coordinate", columnList = "group_id, artifact_id")
 })
-public class LibraryNode extends Node {
+public class JavaLibraryNode extends Node {
 
     @Column(name = "group_id", nullable = false)
     private String groupId;
@@ -29,7 +29,7 @@ public class LibraryNode extends Node {
 
     @Override
     public NodeType getNodeType() {
-        return NodeType.LIBRARY;
+        return NodeType.JAVA_LIBRARY;
     }
 
     public String getGroupId() {

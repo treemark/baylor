@@ -19,7 +19,7 @@ Decisions confirmed (2026-12-28): schema management via Hibernate `ddl-auto=upda
 
 `Node` and `Edge` are polymorphic via joined-table inheritance with an enum discriminator. All PKs and FKs are `UUID`. Identity + audit columns (`id`, `created_at`, `updated_at`) live on a shared `@MappedSuperclass` (`BaseEntity`).
 
-**Parent/child vs edge rule:** containment/ownership is a foreign key on the child (e.g. `file_node.project_id`, `class_node.file_id`); `Edge` is reserved for directional source→target relationships (call, extend, implement, reference, override, depend-on).
+**Parent/child vs edge rule:** containment/ownership is a foreign key on the child (e.g. `file_node.project_id`, `java_class_node.file_id`); `Edge` is reserved for directional source→target relationships (call, extend, implement, reference, override, depend-on).
 
 Base **`Node`** (table `node`): `id UUID PK`, `node_type NodeType` (discriminator), `created_at`, `updated_at`. Joined subclasses:
 
@@ -30,13 +30,13 @@ Base **`Node`** (table `node`): `id UUID PK`, `node_type NodeType` (discriminato
 | `ProjectNode` | `project_node` | name, path, build_tool (MAVEN or GRADLE), group_id, artifact_id, version, index_source_id, parent_id |
 | `FileNode` | `file_node` | project_id, path, language, sha256, line_count |
 | `LineNode` | `line_node` | file_id, line_number, content |
-| `ClassNode` | `class_node` | file_id (nullable) or library_id (nullable), fqn, simple_name, kind, package_name, modifiers, superclass_id (self-FK), superclass_fqn |
-| `MethodNode` | `method_node` | class_id, name, signature, return_type_fqn, modifiers, line_start, line_end, is_constructor, overridden_method_id (self-FK), overridden_signature |
-| `FieldNode` | `field_node` | class_id, name, type_fqn, modifiers, line, is_static, is_final |
-| `ImportNode` | `import_node` | file_id, imported_fqn, is_static, is_wildcard |
-| `LibraryNode` | `library_node` | group_id, artifact_id, version |
+| `JavaClassNode` | `java_class_node` | file_id (nullable) or library_id (nullable), fqn, simple_name, kind, package_name, modifiers, superclass_id (self-FK), superclass_fqn |
+| `JavaMethodNode` | `java_method_node` | class_id, name, signature, return_type_fqn, modifiers, line_start, line_end, is_constructor, overridden_method_id (self-FK), overridden_signature |
+| `JavaFieldNode` | `java_field_node` | class_id, name, type_fqn, modifiers, line, is_static, is_final |
+| `JavaImportNode` | `java_import_node` | file_id, imported_fqn, is_static, is_wildcard |
+| `JavaLibraryNode` | `java_library_node` | group_id, artifact_id, version |
 
-Containment chain: `RepositoryNode ← IndexSourceNode ← ProjectNode ← FileNode ← (LineNode | ImportNode | ClassNode ← (MethodNode | FieldNode))`; library classes instead hang off `LibraryNode ← ClassNode ← (MethodNode | FieldNode)`. A `ClassNode` sets exactly one of `file_id` / `library_id`.
+Containment chain: `RepositoryNode ← IndexSourceNode ← ProjectNode ← FileNode ← (LineNode | JavaImportNode | JavaClassNode ← (JavaMethodNode | JavaFieldNode))`; library classes instead hang off `JavaLibraryNode ← JavaClassNode ← (JavaMethodNode | JavaFieldNode)`. A `JavaClassNode` sets exactly one of `file_id` / `library_id`.
 
 ### Edge model
 
@@ -49,7 +49,7 @@ Base **`Edge`** (table `edge`): `id UUID PK`, `edge_type EdgeType` (discriminato
 | `ReferencesFieldEdge` | — | method → field |
 | `DependsOnLibraryEdge` | scope | project → library |
 
-Enums: `NodeType { REPOSITORY, INDEX_SOURCE, PROJECT, FILE, LINE, CLASS, METHOD, FIELD, IMPORT, LIBRARY }`; `EdgeType { CALLS, IMPLEMENTS, REFERENCES_FIELD, DEPENDS_ON_LIBRARY }`.
+Enums: `NodeType { REPOSITORY, INDEX_SOURCE, PROJECT, FILE, LINE, JAVA_CLASS, JAVA_METHOD, JAVA_FIELD, JAVA_IMPORT, JAVA_LIBRARY }`; `EdgeType { CALLS, IMPLEMENTS, REFERENCES_FIELD, DEPENDS_ON_LIBRARY }`.
 
 ### Discovery config (YAML)
 
@@ -72,7 +72,7 @@ repositories:
 3. **Incremental:** diff hashes vs. DB, parse only new/changed files; `--full-reindex` drops and rebuilds.
 4. Parse Java with JavaParser + SymbolSolver in parallel (bounded `TaskExecutor`).
 5. Resolve method calls → declarations to emit `CallsEdge` / `ImplementsEdge` etc.
-6. **Dependencies:** `ProcessBuilder` → `./gradlew dependencies` / `mvn -q dependency:tree`, parse → `LibraryNode` + `DependsOnLibraryEdge`.
+6. **Dependencies:** `ProcessBuilder` → `./gradlew dependencies` / `mvn -q dependency:tree`, parse → `JavaLibraryNode` + `DependsOnLibraryEdge`.
 7. Bulk-persist: `hibernate.jdbc.batch_size`, `order_inserts`/`order_updates`, stateless session.
 
 ### DB & runtime (local only)
@@ -86,19 +86,20 @@ repositories:
 - Module placement: `static-analysis` as a subproject of this repo's root Gradle build (`include 'static-analysis'`).
 - Spring Boot **4.2.0** (not 3.x): the root build runs Gradle 9.8.0, and Spring Boot 3.x supports only Gradle 7.6.4+/8.4+; 4.2.0 is the first line that supports Gradle 9.x. Dependency versions come from `io.spring.dependency-management` (1.1.7) importing the Spring Boot BOM.
 - Repository vs index source: split into `RepositoryNode` (stable identity) + `IndexSourceNode` (per branch/tag/commit snapshot), matching omega's `IndexSource` semantics with stable repo identity on top.
-- Parent/child (containment) is a FK on the child; `Edge` is reserved for directional source→target. Dropped `ContainsEdge`/`ImportsEdge`; imports are `ImportNode` children of `FileNode`.
-- Single-valued "parent" relationships are FKs, not edges: `ClassNode.superclass_id` (self-FK) replaced `ExtendsEdge`; `ImplementsEdge` stays because a class implements many interfaces.
-- `ClassNode` is owned by either a source `file_id` or a `library_id` (external jar classes have no file), so cross-boundary edges can target library types.
-- `OverridesEdge` dropped: a method overrides at most one method, so `MethodNode.overridden_method_id` is a self-FK (with `overridden_signature` for external targets).
+- Parent/child (containment) is a FK on the child; `Edge` is reserved for directional source→target. Dropped `ContainsEdge`/`ImportsEdge`; imports are `JavaImportNode` children of `FileNode`.
+- Single-valued "parent" relationships are FKs, not edges: `JavaClassNode.superclass_id` (self-FK) replaced `ExtendsEdge`; `ImplementsEdge` stays because a class implements many interfaces.
+- `JavaClassNode` is owned by either a source `file_id` or a `library_id` (external jar classes have no file), so cross-boundary edges can target library types.
+- `OverridesEdge` dropped: a method overrides at most one method, so `JavaMethodNode.overridden_method_id` is a self-FK (with `overridden_signature` for external targets).
 - Edge `source_id`/`target_id` are plain UUID columns (no `@ManyToOne`) to avoid polymorphic joins.
+- Java-specific nodes carry a `Java` prefix (`JavaClassNode`, `JavaMethodNode`, `JavaFieldNode`, `JavaImportNode`, `JavaLibraryNode`) so additional languages add parallel subclasses without a later rename. Edges stay language-neutral (untyped endpoints, must support cross-language relationships).
 
 ## Recommended next steps
 
 - Boot-context smoke test — covered by the stage-1 end-to-end run (see `index-pipeline-repo-to-line.md`).
-- Implement the AST-parsing stage (JavaParser → Class/Method/Field/Import nodes, then edges). The containment stage (repository → index-source → project → file → line) is complete.
-- Implement the dependency stage (`./gradlew dependencies` / `mvn dependency:tree` → LibraryNode + DependsOnLibraryEdge).
+- Implement the AST-parsing stage (JavaParser → JavaClassNode/JavaMethodNode/JavaFieldNode/JavaImportNode, then edges). The containment stage (repository → index-source → project → file → line) is complete.
+- Implement the dependency stage (`./gradlew dependencies` / `mvn dependency:tree` → JavaLibraryNode + DependsOnLibraryEdge).
 - Decide cascade/delete semantics across the joined hierarchy (DB `ON DELETE CASCADE` can orphan `node` rows).
-- Decide whether `ClassNode.kind`/`modifiers` stay `String` or become enums.
+- Decide whether `JavaClassNode.kind`/`modifiers` stay `String` or become enums.
 - Later: MCP query server on `:agentic-tools:mcp` for agent access to the graph.
 
 ## Change log
@@ -113,3 +114,4 @@ repositories:
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/**` | 2026-12-28 17:16 | Created Node/Edge entity model (21 files; see `dev-log/static-code-analysis/entity-model.md`) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 17:16 | Updated model: repo/index-source split, parent/child vs edge, enums |
 | `dev-log/static-code-analysis/index-pipeline-repo-to-line.md` | 2026-12-28 21:36 | Recorded stage-1 pipeline (repo → index-source → project → file → line) implementation + validation |
+| `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 12:00 | Java-prefixed node names; edges stay language-neutral (see rename-java-nodes.md) |

@@ -6,19 +6,19 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 /**
- * A field declaration within a class.
+ * A Java field declaration within a class.
  */
 @Entity
-@DiscriminatorValue("FIELD")
-@Table(name = "field_node", indexes = {
-    @Index(name = "idx_field_class", columnList = "class_id")
+@DiscriminatorValue("JAVA_FIELD")
+@Table(name = "java_field_node", indexes = {
+    @Index(name = "idx_java_field_class", columnList = "class_id")
 })
-public class FieldNode extends Node {
+public class JavaFieldNode extends Node {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_id")
     @OnDelete(action = OnDeleteAction.CASCADE)
-    private ClassNode classNode;
+    private JavaClassNode classNode;
 
     @Column(nullable = false)
     private String name;
@@ -39,14 +39,14 @@ public class FieldNode extends Node {
 
     @Override
     public NodeType getNodeType() {
-        return NodeType.FIELD;
+        return NodeType.JAVA_FIELD;
     }
 
-    public ClassNode getClassNode() {
+    public JavaClassNode getClassNode() {
         return classNode;
     }
 
-    public void setClassNode(ClassNode classNode) {
+    public void setClassNode(JavaClassNode classNode) {
         this.classNode = classNode;
     }
 

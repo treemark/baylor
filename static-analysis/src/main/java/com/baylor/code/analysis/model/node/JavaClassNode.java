@@ -6,18 +6,18 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 /**
- * A type declaration (class, interface, enum, record, annotation). Located in a
+ * A Java type declaration (class, interface, enum, record, annotation). Located in a
  * source file or in a dependent library (external jar); exactly one of
  * {@code file} / {@code library} is set.
  */
 @Entity
-@DiscriminatorValue("CLASS")
-@Table(name = "class_node", indexes = {
-    @Index(name = "idx_class_file", columnList = "file_id"),
-    @Index(name = "idx_class_fqn", columnList = "fqn"),
-    @Index(name = "idx_class_simple_name", columnList = "simple_name")
+@DiscriminatorValue("JAVA_CLASS")
+@Table(name = "java_class_node", indexes = {
+    @Index(name = "idx_java_class_file", columnList = "file_id"),
+    @Index(name = "idx_java_class_fqn", columnList = "fqn"),
+    @Index(name = "idx_java_class_simple_name", columnList = "simple_name")
 })
-public class ClassNode extends Node {
+public class JavaClassNode extends Node {
 
     /** Source file containing this declaration; null when the class lives in a library. */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -29,7 +29,7 @@ public class ClassNode extends Node {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "library_id")
     @OnDelete(action = OnDeleteAction.CASCADE)
-    private LibraryNode library;
+    private JavaLibraryNode library;
 
     @Column(nullable = false, length = 1000)
     private String fqn;
@@ -50,7 +50,7 @@ public class ClassNode extends Node {
     /** Self-reference to the indexed superclass; null when the superclass is external (JDK/library). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "superclass_id")
-    private ClassNode superclass;
+    private JavaClassNode superclass;
 
     /** Resolved superclass FQN; set whenever a superclass exists, indexed or external. */
     @Column(name = "superclass_fqn")
@@ -58,7 +58,7 @@ public class ClassNode extends Node {
 
     @Override
     public NodeType getNodeType() {
-        return NodeType.CLASS;
+        return NodeType.JAVA_CLASS;
     }
 
     public FileNode getFile() {
@@ -69,11 +69,11 @@ public class ClassNode extends Node {
         this.file = file;
     }
 
-    public LibraryNode getLibrary() {
+    public JavaLibraryNode getLibrary() {
         return library;
     }
 
-    public void setLibrary(LibraryNode library) {
+    public void setLibrary(JavaLibraryNode library) {
         this.library = library;
     }
 
@@ -117,11 +117,11 @@ public class ClassNode extends Node {
         this.modifiers = modifiers;
     }
 
-    public ClassNode getSuperclass() {
+    public JavaClassNode getSuperclass() {
         return superclass;
     }
 
-    public void setSuperclass(ClassNode superclass) {
+    public void setSuperclass(JavaClassNode superclass) {
         this.superclass = superclass;
     }
 

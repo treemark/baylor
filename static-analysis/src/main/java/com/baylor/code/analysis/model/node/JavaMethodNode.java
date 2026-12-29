@@ -6,26 +6,26 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 /**
- * A method or constructor declaration within a class.
+ * A Java method or constructor declaration within a class.
  */
 @Entity
-@DiscriminatorValue("METHOD")
-@Table(name = "method_node", indexes = {
-    @Index(name = "idx_method_class", columnList = "class_id"),
-    @Index(name = "idx_method_signature", columnList = "signature"),
-    @Index(name = "idx_method_name", columnList = "name")
+@DiscriminatorValue("JAVA_METHOD")
+@Table(name = "java_method_node", indexes = {
+    @Index(name = "idx_java_method_class", columnList = "class_id"),
+    @Index(name = "idx_java_method_signature", columnList = "signature"),
+    @Index(name = "idx_java_method_name", columnList = "name")
 })
-public class MethodNode extends Node {
+public class JavaMethodNode extends Node {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_id")
     @OnDelete(action = OnDeleteAction.CASCADE)
-    private ClassNode classNode;
+    private JavaClassNode classNode;
 
     /** The method this one overrides (single inheritance); null when it overrides nothing. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "overridden_method_id")
-    private MethodNode overriddenMethod;
+    private JavaMethodNode overriddenMethod;
 
     /** Signature of the overridden method; set when the override target is external/unindexed. */
     @Column(name = "overridden_signature", length = 1000)
@@ -54,22 +54,22 @@ public class MethodNode extends Node {
 
     @Override
     public NodeType getNodeType() {
-        return NodeType.METHOD;
+        return NodeType.JAVA_METHOD;
     }
 
-    public ClassNode getClassNode() {
+    public JavaClassNode getClassNode() {
         return classNode;
     }
 
-    public void setClassNode(ClassNode classNode) {
+    public void setClassNode(JavaClassNode classNode) {
         this.classNode = classNode;
     }
 
-    public MethodNode getOverriddenMethod() {
+    public JavaMethodNode getOverriddenMethod() {
         return overriddenMethod;
     }
 
-    public void setOverriddenMethod(MethodNode overriddenMethod) {
+    public void setOverriddenMethod(JavaMethodNode overriddenMethod) {
         this.overriddenMethod = overriddenMethod;
     }
 

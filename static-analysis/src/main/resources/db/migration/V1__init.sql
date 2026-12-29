@@ -7,7 +7,7 @@
 --   * containment (child.parent_id -> parent.id): ON DELETE CASCADE.
 --   * edge.source_id / edge.target_id -> node.id: ON DELETE CASCADE (plain UUID columns, no
 --     @ManyToOne) so edges never dangle when a node is removed.
---   * class_node.superclass_id / method_node.overridden_method_id: ON DELETE SET NULL.
+--   * java_class_node.superclass_id / java_method_node.overridden_method_id: ON DELETE SET NULL.
 
 CREATE TABLE node (
     id         uuid         PRIMARY KEY,
@@ -100,29 +100,29 @@ CREATE TABLE line_node (
 
 CREATE INDEX idx_line_file ON line_node (file_id);
 
-CREATE TABLE import_node (
+CREATE TABLE java_import_node (
     id           uuid         PRIMARY KEY,
     file_id      uuid,
     imported_fqn varchar(1000) NOT NULL,
     is_static    boolean      NOT NULL,
     is_wildcard  boolean      NOT NULL,
-    CONSTRAINT fk_import_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_import_file FOREIGN KEY (file_id) REFERENCES file_node (id) ON DELETE CASCADE
+    CONSTRAINT fk_java_import_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_import_file FOREIGN KEY (file_id) REFERENCES file_node (id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_import_file ON import_node (file_id);
+CREATE INDEX idx_java_import_file ON java_import_node (file_id);
 
-CREATE TABLE library_node (
+CREATE TABLE java_library_node (
     id          uuid         PRIMARY KEY,
     group_id    varchar(255) NOT NULL,
     artifact_id varchar(255) NOT NULL,
     version     varchar(255),
-    CONSTRAINT fk_library_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE
+    CONSTRAINT fk_java_library_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_library_coordinate ON library_node (group_id, artifact_id);
+CREATE INDEX idx_java_library_coordinate ON java_library_node (group_id, artifact_id);
 
-CREATE TABLE class_node (
+CREATE TABLE java_class_node (
     id             uuid         PRIMARY KEY,
     file_id        uuid,
     library_id     uuid,
@@ -133,17 +133,17 @@ CREATE TABLE class_node (
     modifiers      varchar(255),
     superclass_id  uuid,
     superclass_fqn varchar(255),
-    CONSTRAINT fk_class_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_class_file FOREIGN KEY (file_id) REFERENCES file_node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_class_library FOREIGN KEY (library_id) REFERENCES library_node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_class_superclass FOREIGN KEY (superclass_id) REFERENCES class_node (id) ON DELETE SET NULL
+    CONSTRAINT fk_java_class_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_class_file FOREIGN KEY (file_id) REFERENCES file_node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_class_library FOREIGN KEY (library_id) REFERENCES java_library_node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_class_superclass FOREIGN KEY (superclass_id) REFERENCES java_class_node (id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_class_file ON class_node (file_id);
-CREATE INDEX idx_class_fqn ON class_node (fqn);
-CREATE INDEX idx_class_simple_name ON class_node (simple_name);
+CREATE INDEX idx_java_class_file ON java_class_node (file_id);
+CREATE INDEX idx_java_class_fqn ON java_class_node (fqn);
+CREATE INDEX idx_java_class_simple_name ON java_class_node (simple_name);
 
-CREATE TABLE method_node (
+CREATE TABLE java_method_node (
     id                   uuid         PRIMARY KEY,
     class_id             uuid,
     overridden_method_id uuid,
@@ -155,16 +155,16 @@ CREATE TABLE method_node (
     line_start           integer      NOT NULL,
     line_end             integer      NOT NULL,
     is_constructor       boolean      NOT NULL,
-    CONSTRAINT fk_method_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_method_class FOREIGN KEY (class_id) REFERENCES class_node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_method_overridden FOREIGN KEY (overridden_method_id) REFERENCES method_node (id) ON DELETE SET NULL
+    CONSTRAINT fk_java_method_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_method_class FOREIGN KEY (class_id) REFERENCES java_class_node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_method_overridden FOREIGN KEY (overridden_method_id) REFERENCES java_method_node (id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_method_class ON method_node (class_id);
-CREATE INDEX idx_method_signature ON method_node (signature);
-CREATE INDEX idx_method_name ON method_node (name);
+CREATE INDEX idx_java_method_class ON java_method_node (class_id);
+CREATE INDEX idx_java_method_signature ON java_method_node (signature);
+CREATE INDEX idx_java_method_name ON java_method_node (name);
 
-CREATE TABLE field_node (
+CREATE TABLE java_field_node (
     id        uuid         PRIMARY KEY,
     class_id  uuid,
     name      varchar(255) NOT NULL,
@@ -173,11 +173,11 @@ CREATE TABLE field_node (
     line      integer      NOT NULL,
     is_static boolean      NOT NULL,
     is_final  boolean      NOT NULL,
-    CONSTRAINT fk_field_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
-    CONSTRAINT fk_field_class FOREIGN KEY (class_id) REFERENCES class_node (id) ON DELETE CASCADE
+    CONSTRAINT fk_java_field_node_node FOREIGN KEY (id) REFERENCES node (id) ON DELETE CASCADE,
+    CONSTRAINT fk_java_field_class FOREIGN KEY (class_id) REFERENCES java_class_node (id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_field_class ON field_node (class_id);
+CREATE INDEX idx_java_field_class ON java_field_node (class_id);
 
 CREATE TABLE calls_edge (
     id             uuid PRIMARY KEY,

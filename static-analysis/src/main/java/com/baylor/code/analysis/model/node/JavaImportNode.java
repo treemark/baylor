@@ -6,15 +6,15 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 /**
- * An import statement within a file. Modeled as a child of the file (foreign key),
+ * A Java import statement within a file. Modeled as a child of the file (foreign key),
  * not as an edge, following omega-analysis' {@code JavaImport}.
  */
 @Entity
-@DiscriminatorValue("IMPORT")
-@Table(name = "import_node", indexes = {
-    @Index(name = "idx_import_file", columnList = "file_id")
+@DiscriminatorValue("JAVA_IMPORT")
+@Table(name = "java_import_node", indexes = {
+    @Index(name = "idx_java_import_file", columnList = "file_id")
 })
-public class ImportNode extends Node {
+public class JavaImportNode extends Node {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "file_id")
@@ -32,7 +32,7 @@ public class ImportNode extends Node {
 
     @Override
     public NodeType getNodeType() {
-        return NodeType.IMPORT;
+        return NodeType.JAVA_IMPORT;
     }
 
     public FileNode getFile() {

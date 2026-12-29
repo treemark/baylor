@@ -10,9 +10,9 @@ public enum NodeType {
     PROJECT,
     FILE,
     LINE,
-    CLASS,
-    METHOD,
-    FIELD,
-    IMPORT,
-    LIBRARY
+    JAVA_CLASS,
+    JAVA_METHOD,
+    JAVA_FIELD,
+    JAVA_IMPORT,
+    JAVA_LIBRARY
 }
