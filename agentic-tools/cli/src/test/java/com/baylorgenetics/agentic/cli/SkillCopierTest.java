@@ -17,15 +17,17 @@ public class SkillCopierTest {
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
 
+    private final SkillCopier copier = new SkillCopier();
+
     @Test
     public void skillNamesIncludesBundledSkill() {
-        assertTrue(SkillCopier.skillNames().contains("baylor-ssh"));
+        assertTrue(copier.skillNames().contains("baylor-ssh"));
     }
 
     @Test
     public void copyAllWritesSkillMarkdown() throws Exception {
         Path dest = tmp.getRoot().toPath().resolve("skills");
-        SkillCopier.copyAll(dest);
+        copier.copyAll(dest);
         Path skill = dest.resolve("baylor-ssh").resolve("SKILL.md");
         assertTrue(Files.exists(skill));
         assertTrue(Files.readString(skill).contains("baylor-ssh-mcp"));
@@ -40,7 +42,7 @@ public class SkillCopierTest {
             out.closeEntry();
         }
         Path dest = tmp.getRoot().toPath().resolve("skills");
-        SkillCopier.copyAll(dest, jar);
+        copier.copyAll(dest, jar);
         Path skill = dest.resolve("baylor-ssh").resolve("SKILL.md");
         assertTrue(Files.exists(skill));
         assertTrue(Files.readString(skill).contains("baylor-ssh-mcp"));

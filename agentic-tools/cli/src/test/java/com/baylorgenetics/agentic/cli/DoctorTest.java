@@ -31,7 +31,8 @@ public class DoctorTest {
         Map<String, String> env = new HashMap<>();
         env.put("CLINE_MCP_SETTINGS", config.toString());
         env.put("CLINE_SKILLS_DIR", tmp.getRoot().toPath().resolve("skills").toString());
-        return new Doctor(new AgenticPaths(env::get), mapper);
+        AgenticPaths paths = new AgenticPaths(env::get);
+        return new Doctor(ServerRegistry.load(), new ClineClient(paths, mapper), new SkillCopier());
     }
 
     @Test
@@ -41,7 +42,7 @@ public class DoctorTest {
         ObjectNode enabled = mapper.createObjectNode();
         enabled.put("command", "java");
         enabled.put("disabled", false);
-        root.set("baylor-ssh-mcp", enabled);
+        root.putObject("mcpServers").set("baylor-ssh-mcp", enabled);
         Files.createDirectories(config.getParent());
         Files.writeString(config, mapper.writeValueAsString(root));
 
@@ -57,14 +58,15 @@ public class DoctorTest {
 
     @Test
     public void reportsAllEnabledWhenFullyInstalled() throws Exception {
-        SkillCopier.copyAll(tmp.getRoot().toPath().resolve("skills")); // make skills INSTALLED
+        new SkillCopier().copyAll(tmp.getRoot().toPath().resolve("skills")); // make skills INSTALLED
         Path config = tmp.getRoot().toPath().resolve("cline_mcp_settings.json");
         ObjectNode root = mapper.createObjectNode();
+        ObjectNode mcp = root.putObject("mcpServers");
         for (String name : ServerRegistry.load().names()) {
             ObjectNode entry = mapper.createObjectNode();
             entry.put("command", "java");
             entry.put("disabled", false);
-            root.set(name, entry);
+            mcp.set(name, entry);
         }
         Files.createDirectories(config.getParent());
         Files.writeString(config, mapper.writeValueAsString(root));

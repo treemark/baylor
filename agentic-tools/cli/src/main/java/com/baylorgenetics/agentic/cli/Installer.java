@@ -10,6 +10,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 import com.baylorgenetics.agentic.mcp.AgenticPaths;
 import com.baylorgenetics.agentic.mcp.McpServerLauncher;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,16 +23,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * the client's config and copies the bundled skills. Adding a server is opt-in via its
  * {@code "disabled": false} entry; the user opts out by setting {@code "disabled": true}.
  */
+@Singleton
 final class Installer {
 
     static final String JAR_NAME = "baylor-agentic-tools.jar";
 
     private final AgenticPaths paths;
     private final ObjectMapper mapper;
+    private final ServerRegistry registry;
+    private final ClineClient cline;
+    private final SkillCopier skills;
 
-    Installer(AgenticPaths paths, ObjectMapper mapper) {
+    @Inject
+    Installer(AgenticPaths paths, ObjectMapper mapper, ServerRegistry registry, ClineClient cline, SkillCopier skills) {
         this.paths = paths;
         this.mapper = mapper;
+        this.registry = registry;
+        this.cline = cline;
+        this.skills = skills;
     }
 
     void install(String client, PrintStream out) throws Exception {
@@ -37,8 +48,6 @@ final class Installer {
             throw new IllegalArgumentException("unsupported client: " + client + " (supported: cline)");
         }
         Path jar = selfInstall(out);
-        ServerRegistry registry = ServerRegistry.load();
-        Cline cline = new Cline(paths, mapper);
 
         ObjectNode root = cline.read();
         Map<String, ObjectNode> servers = new LinkedHashMap<>();
@@ -51,11 +60,11 @@ final class Installer {
         out.println("MCP config: " + cline.file());
         for (McpServerLauncher launcher : registry.all()) {
             out.println("  " + launcher.name() + " -> "
-                    + (Cline.isEnabled(root, launcher.name()) ? "enabled" : "disabled"));
+                    + (ClineClient.isEnabled(root, launcher.name()) ? "enabled" : "disabled"));
         }
 
         Path skillsDir = cline.skillsDir();
-        SkillCopier.copyAll(skillsDir, jar);
+        skills.copyAll(skillsDir, jar);
         out.println("Skills -> " + skillsDir);
 
         out.println();
@@ -107,6 +116,7 @@ final class Installer {
         ObjectNode entry = mapper.createObjectNode();
         entry.put("command", javaBin());
         entry.putArray("args").add("-jar").add(jar.toString()).add("serve").add(name);
+        entry.put("type", "stdio");
         entry.put("disabled", false);
         return entry;
     }

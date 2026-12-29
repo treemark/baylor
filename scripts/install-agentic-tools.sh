@@ -66,7 +66,7 @@ else
 }
 JSON
   chmod 600 "$cfg"
-  say "created empty config: $cfg (add your aliases; see agentic-tools/ssh-mcp/README.md)"
+  say "created empty config: $cfg (add your aliases; see agentic-tools/ssh/README.md)"
 fi
 
 # 5. Client registration (MCP servers + skills) is the unified jar's job:

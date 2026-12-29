@@ -17,7 +17,7 @@ Machine-readable: `agentic-tools/ssh/src/main/resources/hosts/inventory.json`.
 
 - OpenSSH 9.6p1 (Ubuntu), auth offers `publickey,password`.
 - No username is recorded: the agent tool is username agnostic and lets ssh resolve the
-  login identity (see `agentic-tools/ssh-mcp/README.md`, "Identity").
+  login identity (see `agentic-tools/ssh/README.md`, "Identity (username agnostic)").
 - Host keys: the three brokers and `kafkaqa04` share the **`shared`** key
   (`AAAAC3NzaC1lZDI1NTE5AAAAINOAha8KjHpuWRFZX05v7MrLCOvAxRcD+gg4/RhRiwW4`);
   `webqa04` has its own **`webQaUat`** key

@@ -5,6 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 import com.baylorgenetics.agentic.mcp.AgenticPaths;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,12 +17,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * Cline client state: the MCP settings file ({@code cline_mcp_settings.json}) and the
  * skills directory. The settings file maps a server name to {@code {command, args, env, disabled}}.
  */
-final class Cline {
+@Singleton
+final class ClineClient {
 
     private final AgenticPaths paths;
     private final ObjectMapper mapper;
 
-    Cline(AgenticPaths paths, ObjectMapper mapper) {
+    @Inject
+    ClineClient(AgenticPaths paths, ObjectMapper mapper) {
         this.paths = paths;
         this.mapper = mapper;
     }
@@ -57,12 +62,24 @@ final class Cline {
         Files.writeString(f, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
     }
 
+    /** The {@code mcpServers} child object, created when absent. */
+    static ObjectNode servers(ObjectNode root) {
+        JsonNode node = root.get("mcpServers");
+        if (node instanceof ObjectNode) {
+            return (ObjectNode) node;
+        }
+        ObjectNode created = root.objectNode();
+        root.set("mcpServers", created);
+        return created;
+    }
+
     /** Adds only missing servers (preserves existing entries, including disabled ones). */
     boolean addMissing(ObjectNode root, Map<String, ? extends JsonNode> servers) {
+        ObjectNode target = servers(root);
         boolean changed = false;
         for (Map.Entry<String, ? extends JsonNode> e : servers.entrySet()) {
-            if (!root.has(e.getKey())) {
-                root.set(e.getKey(), e.getValue());
+            if (!target.has(e.getKey())) {
+                target.set(e.getKey(), e.getValue());
                 changed = true;
             }
         }
@@ -70,11 +87,11 @@ final class Cline {
     }
 
     static boolean isEnabled(ObjectNode root, String name) {
-        JsonNode node = root.get(name);
-        return node != null && node.isObject() && !node.path("disabled").asBoolean(false);
+        JsonNode node = root.path("mcpServers").path(name);
+        return node.isObject() && !node.path("disabled").asBoolean(false);
     }
 
     static boolean isRegistered(ObjectNode root, String name) {
-        return root.has(name);
+        return root.path("mcpServers").has(name);
     }
 }

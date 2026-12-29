@@ -1,8 +1,8 @@
 # baylor-ssh-mcp MCP server (Java)
 
 MCP stdio server: JSON-RPC 2.0, newline-delimited. Lets an agent run SSH commands
-on named Baylor hosts with the operator's own key. Java 21 port of the legacy Perl
-server in `../ssh-mcp/` (legacy Perl; droppable once its Identity/Guardrails docs are folded in here).
+on named Baylor hosts with the operator's own key. Java 21 port of the original Perl
+server.
 
 ## Build and run
 
@@ -45,7 +45,29 @@ Protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` (default `2025-06-18`
   `auditDir audit`, `connectTimeoutSec 10`, `timeoutSec 60`, `maxOutputBytes 65536`.
 - `BAYLOR_SSH_BIN` overrides the ssh binary; else `C:/Program Files/Git/usr/bin/ssh.exe`
   if present, else `ssh` on `PATH`.
-- Identity, guardrails and the audit log are documented in `../ssh-mcp/README.md` (to be folded into this file before `ssh-mcp/` is dropped).
+
+## Identity (username agnostic)
+
+The server stores no credentials and authenticates **as the operator**, using the operator's
+own SSH key and whatever login identity ssh resolves for the destination:
+
+1. `user` set on the host entry → `user@hostname` is passed to ssh.
+2. `user` omitted → bare `hostname` is passed; ssh applies `User`/`Port` from `~/.ssh/config`
+   (including `Host <alias>` blocks), else the local login name.
+3. `keyFile` (default or per-host) → `-i <key> -o IdentitiesOnly=yes`. Default is
+   `~/.ssh/baylor-agent_ed25519`, a dedicated agent key the operator authorizes once per host
+   with `ssh-copy-id`. Set `"keyFile": "none"` (or `"ssh-config"`) to pass no `-i` and let ssh
+   use its own identity resolution (`IdentityFile`, ssh-agent, default keys).
+4. `port` omitted/0 → no `-p`; ssh resolves the port itself.
+
+The password is never typed into or seen by the server: the agent key is authorized in the
+operator's account by the operator, outside the agent.
+
+## Audit
+
+Each `ssh_exec` appends one JSONL row to `<auditDir>/ssh-yyyyMMdd.jsonl` (UTC timestamps).
+`auditDir` defaults to `audit` under the config directory. Output is capped at
+`maxOutputBytes` per stream (`truncated: true`) and `timeout_s` at 600 s.
 
 ## Host inventory
 

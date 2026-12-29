@@ -38,5 +38,4 @@ Foundational modules in place: `core/` + `build-plugin/`. Agentic tools:
 `agentic-tools/mcp` (shared MCP server framework on `:core`), `agentic-tools/ssh`
 (`baylor-ssh-mcp`), `agentic-tools/postgres` (`baylor-postgres-mcp`), and
 `agentic-tools/cli` (single-jar `baylor-agentic-tools.jar` distribution with a
-`serve`/`doctor`/`install` CLI). The earlier Perl server in `agentic-tools/ssh-mcp`
-remains until retired.
+`serve`/`doctor`/`install` CLI).

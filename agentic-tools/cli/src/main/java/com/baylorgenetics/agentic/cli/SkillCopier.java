@@ -18,17 +18,22 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 /** Copies bundled skills from the classpath into a client's skills directory. */
+@Singleton
 final class SkillCopier {
 
     private static final String INDEX = "baylor-agentic-skills.txt";
     private static final String NESTED_PREFIX = "BOOT-INF/classes/";
 
-    private SkillCopier() {
+    @Inject
+    SkillCopier() {
     }
 
     /** Skill names declared in the manifest resource, in order. */
-    static List<String> skillNames() {
+    List<String> skillNames() {
         List<String> names = new ArrayList<>();
         try (InputStream in = SkillCopier.class.getClassLoader().getResourceAsStream(INDEX)) {
             if (in == null) {
@@ -48,12 +53,12 @@ final class SkillCopier {
     }
 
     /** Copies every declared skill into {@code destination/<name>/} from the classpath (dev/tests). */
-    static void copyAll(Path destination) throws IOException {
+    void copyAll(Path destination) throws IOException {
         copyAll(destination, null);
     }
 
     /** Copies skills. When {@code outerJar} is a jar, reads {@code BOOT-INF/classes/skills/*} from it. */
-    static void copyAll(Path destination, Path outerJar) throws IOException {
+    void copyAll(Path destination, Path outerJar) throws IOException {
         for (String name : skillNames()) {
             Files.createDirectories(destination.resolve(name));
             copy(name, destination.resolve(name), outerJar);

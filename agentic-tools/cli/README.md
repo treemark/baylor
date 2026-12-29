@@ -32,10 +32,12 @@ JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :agentic-tools:cli:build
 
 ## Opting out
 
-Each server can be enabled/disabled individually: the installer writes `"disabled": false`
-for every discovered server, and preserves any existing entry — so set `"disabled": true`
-on a server in `~/.cline/data/settings/cline_mcp_settings.json` (or via the Cline MCP UI)
-to opt out. `doctor` reports DISABLED entries as not-ready.
+Servers are registered under the top-level `mcpServers` key of
+`~/.cline/data/settings/cline_mcp_settings.json` (not as top-level entries), matching Cline's
+config schema. Each server can be enabled/disabled individually: the installer writes
+`"disabled": false` for every discovered server, and preserves any existing entry — so set
+`"disabled": true` on a server in that file (or via the Cline MCP UI) to opt out. `doctor`
+reports DISABLED entries as not-ready.
 
 ## Standalone smoke test
 
