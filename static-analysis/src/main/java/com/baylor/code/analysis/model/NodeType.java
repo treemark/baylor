@@ -12,6 +12,7 @@ public enum NodeType {
     LINE,
     JAVA_CLASS,
     JAVA_METHOD,
+    JAVA_PARAMETER,
     JAVA_FIELD,
     JAVA_IMPORT,
     JAVA_LIBRARY

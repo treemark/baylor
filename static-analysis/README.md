@@ -41,4 +41,6 @@ via `GraphDeleteService`. `file_node` has a `UNIQUE (project_id, path)` constrai
 `FileNode` also carries an `ast_status` (`PENDING`/`PARSED`/`FAILED`) so the AST stage can find
 files that still need parsing by querying rather than from an in-memory change list. One live
 snapshot per `(repository, branch)` and one project per `(index source, path)` are enforced by
-`UNIQUE` constraints (V4).
+`UNIQUE` constraints (V4). V5 adds method parameters (`java_parameter_node`), annotation usage
+(`annotates_edge`, JSONB member values), and a `java_method_node.return_type_id` reference;
+`edge.target_id` is now nullable for external annotation types.

@@ -40,6 +40,11 @@ public class JavaMethodNode extends Node {
     @Column(name = "return_type_fqn")
     private String returnTypeFqn;
 
+    /** Indexed class of the return type; null when void, primitive, array, or unresolved. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "return_type_id")
+    private JavaClassNode returnType;
+
     /** Comma-separated modifier keywords, e.g. "public,static". */
     private String modifiers;
 
@@ -103,6 +108,14 @@ public class JavaMethodNode extends Node {
 
     public void setReturnTypeFqn(String returnTypeFqn) {
         this.returnTypeFqn = returnTypeFqn;
+    }
+
+    public JavaClassNode getReturnType() {
+        return returnType;
+    }
+
+    public void setReturnType(JavaClassNode returnType) {
+        this.returnType = returnType;
     }
 
     public String getModifiers() {

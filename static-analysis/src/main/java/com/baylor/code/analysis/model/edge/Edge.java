@@ -32,7 +32,11 @@ public abstract class Edge extends BaseEntity {
     @Column(name = "source_id", nullable = false)
     private UUID sourceId;
 
-    @Column(name = "target_id", nullable = false)
+    /**
+     * Target node id; null only when the target is an external/unindexed type (e.g. an
+     * {@code AnnotatesEdge} whose annotation type is not in the graph).
+     */
+    @Column(name = "target_id")
     private UUID targetId;
 
     /** The discriminator value for this concrete subtype (mirrors {@code edge.edge_type}). */

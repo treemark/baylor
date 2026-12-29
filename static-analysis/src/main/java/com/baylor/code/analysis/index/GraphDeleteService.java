@@ -16,7 +16,7 @@ import java.util.UUID;
  * while {@code ON DELETE SET NULL} neutralizes self-references.
  *
  * <p>The containment depth is fixed ({@code index source -> project -> file -> line/import/class
- * -> method/field}), so the subtree is collected with a single non-recursive UNION rather than
+ * -> method/field/parameter}), so the subtree is collected with a single non-recursive UNION rather than
  * a recursive CTE (Postgres forbids a recursive self-reference from appearing more than once).</p>
  */
 @Component
@@ -41,6 +41,8 @@ public class GraphDeleteService {
               SELECT m.id FROM java_method_node m JOIN java_class_node c ON m.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
               UNION
               SELECT fd.id FROM java_field_node fd JOIN java_class_node c ON fd.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
+              UNION
+              SELECT pm.id FROM java_parameter_node pm JOIN java_method_node m ON pm.method_id = m.id JOIN java_class_node c ON m.class_id = c.id JOIN file_node f ON c.file_id = f.id JOIN project_node p ON f.project_id = p.id WHERE p.index_source_id = :id
             )""";
 
     private static final String DELETE_FILE = """
@@ -56,6 +58,8 @@ public class GraphDeleteService {
               SELECT m.id FROM java_method_node m JOIN java_class_node c ON m.class_id = c.id WHERE c.file_id = :id
               UNION
               SELECT fd.id FROM java_field_node fd JOIN java_class_node c ON fd.class_id = c.id WHERE c.file_id = :id
+              UNION
+              SELECT pm.id FROM java_parameter_node pm JOIN java_method_node m ON pm.method_id = m.id JOIN java_class_node c ON m.class_id = c.id WHERE c.file_id = :id
             )""";
 
     private static final String DELETE_PROJECT = """

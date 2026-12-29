@@ -50,6 +50,13 @@ Follow-up (2026-12-29): the five Java-specific node subclasses were renamed with
 Edges stay language-neutral (untyped endpoints, cross-language support). See
 `dev-log/static-code-analysis/rename-java-nodes.md`.
 
+Follow-up (2026-12-29): added three AST-era pieces — annotation *usage* as an `AnnotatesEdge`
+(element → annotation type; member values JSONB; `edge.target_id` relaxed to nullable since
+annotation types are often external, with `annotation_fqn` authoritative), `JavaParameterNode`
+children of `JavaMethodNode`, and `JavaMethodNode.return_type_id` FK → `JavaClassNode` (SET NULL).
+Lambdas, method references, and type-use annotations deferred. See
+`dev-log/static-code-analysis/annotations-parameters-return-type.md`.
+
 ## Recommended next steps
 
 - Boot-context smoke test validating `ddl-auto=update` against the local Postgres (the schema is
@@ -98,3 +105,4 @@ Edges stay language-neutral (untyped endpoints, cross-language support). See
 | `static-analysis/src/main/java/com/baylor/code/analysis/model/edge/OverridesEdge.java` | 2026-12-28 17:31 | Deleted (replaced by `MethodNode.overridden_method_id` FK) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 17:31 | Updated MethodNode row, edge table, enums; overrides→FK decision |
 | `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 12:00 | Noted the Java-prefixed node rename (see rename-java-nodes.md) |
+| `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 13:15 | Added annotations-as-edge + parameter node + return-type FK follow-up |
