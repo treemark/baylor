@@ -1,0 +1,8 @@
+rootProject.name = 'build-plugin'
+
+def props = new Properties()
+def propsFile = file('../gradle.properties')
+if (propsFile.exists()) {
+    propsFile.withInputStream { props.load(it) }
+    props.each { k, v -> ext[k] = v }
+}
