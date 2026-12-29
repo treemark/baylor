@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -39,6 +40,7 @@ public class IndexingService {
     private final GitInfoService gitInfoService;
     private final ProjectDiscoveryService projectDiscoveryService;
     private final FileIndexer fileIndexer;
+    private final GraphDeleteService graphDeleteService;
     private final RepositoryNodeRepository repositoryNodeRepository;
     private final IndexSourceNodeRepository indexSourceNodeRepository;
     private final TransactionTemplate transactionTemplate;
@@ -47,6 +49,7 @@ public class IndexingService {
                            GitInfoService gitInfoService,
                            ProjectDiscoveryService projectDiscoveryService,
                            FileIndexer fileIndexer,
+                           GraphDeleteService graphDeleteService,
                            RepositoryNodeRepository repositoryNodeRepository,
                            IndexSourceNodeRepository indexSourceNodeRepository,
                            TransactionTemplate transactionTemplate) {
@@ -54,19 +57,20 @@ public class IndexingService {
         this.gitInfoService = gitInfoService;
         this.projectDiscoveryService = projectDiscoveryService;
         this.fileIndexer = fileIndexer;
+        this.graphDeleteService = graphDeleteService;
         this.repositoryNodeRepository = repositoryNodeRepository;
         this.indexSourceNodeRepository = indexSourceNodeRepository;
         this.transactionTemplate = transactionTemplate;
     }
 
-    public void run(String configArg) {
+    public void run(String configArg, boolean fullReindex) {
         RepositoriesConfig config = configLoader.load(configArg);
         for (RepositoryEntry entry : config.getRepositories()) {
-            indexRepository(entry);
+            indexRepository(entry, fullReindex);
         }
     }
 
-    private void indexRepository(RepositoryEntry entry) {
+    private void indexRepository(RepositoryEntry entry, boolean fullReindex) {
         log.info("Indexing repository '{}' ({})", entry.getName(), entry.getPath());
         Path root = Path.of(entry.getPath()).toAbsolutePath().normalize();
         if (!root.toFile().isDirectory()) {
@@ -75,8 +79,13 @@ public class IndexingService {
 
         GitInfoService.GitInfo git = gitInfoService.detect(root).orElse(null);
         UUID repositoryId = findOrCreateRepository(entry, git);
-        UUID indexSourceId = createIndexSource(repositoryId, git, root);
+        IndexSourceResult source = resolveIndexSource(repositoryId, git, root, fullReindex);
+        if (source.skip()) {
+            log.info("Skipping '{}': already indexed this commit", entry.getName());
+            return;
+        }
 
+        UUID indexSourceId = source.id();
         try {
             List<ProjectDiscoveryService.ProjectRef> projects =
                     projectDiscoveryService.discover(indexSourceId, entry, root);
@@ -107,11 +116,30 @@ public class IndexingService {
         });
     }
 
-    private UUID createIndexSource(UUID repositoryId, GitInfoService.GitInfo git, Path root) {
+    private IndexSourceResult resolveIndexSource(UUID repositoryId, GitInfoService.GitInfo git,
+                                                 Path root, boolean fullReindex) {
         return transactionTemplate.execute(status -> {
             RepositoryNode repository = repositoryNodeRepository.getReferenceById(repositoryId);
             String branch = git != null && git.branch() != null ? git.branch() : "unknown";
             String commitSha = git != null ? git.commitSha() : null;
+
+            if (fullReindex) {
+                for (UUID stale : indexSourceNodeRepository.findIdsByRepositoryIdAndBranch(repositoryId, branch)) {
+                    log.info("Full reindex: purging prior snapshot {} ({} node rows)",
+                            stale, graphDeleteService.deleteIndexSource(stale));
+                }
+            } else {
+                IndexSourceNode existing = indexSourceNodeRepository
+                        .findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(repositoryId, branch)
+                        .orElse(null);
+                if (existing != null
+                        && Objects.equals(existing.getCommitSha(), commitSha)
+                        && existing.getStatus() == IndexStatus.COMPLETED) {
+                    log.info("Index source {} already complete @ {} (commit {}); skipping",
+                            existing.getId(), branch, commitSha);
+                    return new IndexSourceResult(existing.getId(), true);
+                }
+            }
 
             IndexSourceNode indexSource = new IndexSourceNode();
             indexSource.setRepository(repository);
@@ -124,8 +152,13 @@ public class IndexingService {
             indexSource = indexSourceNodeRepository.save(indexSource);
             log.info("Created index source {} @ {} (commit {})",
                     indexSource.getId(), branch, commitSha);
-            return indexSource.getId();
+            return new IndexSourceResult(indexSource.getId(), false);
         });
+    }
+
+    /** Outcome of resolving an index source: either an existing, complete snapshot to skip,
+     *  or a fresh snapshot id to index into. */
+    private record IndexSourceResult(UUID id, boolean skip) {
     }
 
     private void complete(UUID indexSourceId, IndexStatus status, String errorMessage) {

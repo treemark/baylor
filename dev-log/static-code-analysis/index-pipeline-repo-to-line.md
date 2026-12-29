@@ -188,3 +188,100 @@ Validated live against docker Postgres 16: 9 projects, 227 files, 16,142 lines, 
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/ProjectDiscoveryService.java` | 2026-12-28 22:45 | Persist tree in one tx; returns `ProjectRef` handles |
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/FileIndexer.java` | 2026-12-28 22:45 | Per-file tx + error counting; `ProjectRef` attribution |
 
+## Follow-up — find-or-create index source + `--full-reindex` (2026-12-29)
+
+Made indexing incremental at the snapshot level. `createIndexSource()` became
+`resolveIndexSource(...)`: it find-or-creates on `(repository, branch, commit)` — if the latest
+snapshot for the branch is already `COMPLETED` at the current commit, the run is a no-op (skips
+re-indexing); otherwise a fresh snapshot is created and indexed. A new `--full-reindex` CLI flag
+(parsed in `StaticAnalysisApplication`) bypasses the reuse and always builds a fresh snapshot.
+
+Validated live: new commit → new snapshot; same commit → "skipping"; `--full-reindex` → fresh
+snapshot despite an existing COMPLETED one.
+
+Deferred (unchanged): file-level sha256 diffing (parse only changed files) and destructive
+deletion of stale snapshots — the latter still blocked on the joined-table cascade semantics
+decision in the design doc.
+
+### Change log (find-or-create / full-reindex)
+
+| File | Date/Time (EST) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/IndexSourceNodeRepository.java` | 2026-12-29 08:35 | Added `findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 08:35 | `resolveIndexSource` find-or-create + skip; `run(..., fullReindex)` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/StaticAnalysisApplication.java` | 2026-12-29 08:35 | Parse `--full-reindex` flag |
+| `static-analysis/README.md` | 2026-12-29 08:35 | Document `--full-reindex` + incremental skip |
+
+## Fix — unified file-discovery filtering (2026-12-29)
+
+Review flagged that `FileIndexer` had two divergent ways to collect files: the preferred
+`git ls-files -c -o --exclude-standard` path (respects `.gitignore` but never applied the
+`SKIPPED_DIRS` set), and the `Files.walk` fallback (applied `SKIPPED_DIRS` but no
+`.gitignore` awareness). A `.js`/`.ts` file under `node_modules` that is tracked, or
+untracked-but-not-gitignored, would leak through the git path while the walk path skipped it.
+
+Fix: split discovery from filtering. `gitLsFiles`/`walkFiles` now return raw candidates, and a
+single `filterIndexable` chain (`isRegularFile` → `isIndexable(extension)` →
+`!hasSkippedDir`) runs over whichever list won, so `node_modules`/`build`/`target`/etc. are
+excluded on both paths. `collectFiles` was made package-private for a direct unit test.
+
+Validated with two new `FileIndexerTest` cases (walk fallback + committed-`node_modules` git
+path); `:static-analysis:test` green (2 tests, 0 failures).
+
+Deferred (unchanged): the reverse divergence — the walk fallback still has no `.gitignore`
+awareness — and the §2 per-project `FileRules` refactor, both as originally planned.
+
+### Change log (unified filtering)
+
+| File | Date/Time (EST) | Description |
+|------|-----------------|-------------|
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/FileIndexer.java` | 2026-12-29 09:36 | Split discovery/filtering; single `filterIndexable` chain for both paths |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/FileIndexerTest.java` | 2026-12-29 09:36 | New: walk + git `ls-files` both exclude `node_modules`/`build` |
+
+## Flyway + cascade delete (2026-12-29)
+
+Adopted Flyway (the design doc's deferred choice) and added DB-level cascade delete so future
+incremental logic can drop a snapshot or file subtree in one statement. Decisions confirmed:
+wipe the disposable dev DB, hand-written `V1__init.sql`, and `ON DELETE SET NULL` on the two
+self-references.
+
+- **Schema management moved to Flyway.** `ddl-auto: update` → `validate`. `V1__init.sql` is the
+  hand-written authoritative schema (16 tables) with the FK delete rules we decided on:
+  inheritance join (`subclass.id -> node/edge.id`) and containment FKs are `ON DELETE CASCADE`;
+  `edge.source_id`/`target_id -> node.id` are new plain-UUID FKs with `ON DELETE CASCADE` (still
+  no `@ManyToOne`, so no polymorphic joins); `class_node.superclass_id` and
+  `method_node.overridden_method_id` are `ON DELETE SET NULL`.
+- **`GraphDeleteService`** bulk-deletes a subtree by collecting the node ids in a single
+  non-recursive UNION (depth is fixed: index source -> project -> file -> line/import/class ->
+  method/field), then `DELETE FROM node`; the cascade FKs clean up subclass rows and edges.
+  Postgres forbids a recursive CTE self-reference from appearing more than once, hence the UNION.
+- **`--full-reindex` now purges.** `IndexingService.resolveIndexSource` deletes prior snapshots
+  for the branch (via `findIdsByRepositoryIdAndBranch`) before creating a fresh one, so snapshots
+  no longer accumulate.
+
+Spring Boot 4 gotcha: Flyway auto-configuration is no longer in `spring-boot-autoconfigure`; it
+lives in a dedicated `spring-boot-flyway` module (BOM-managed). Without it Flyway silently
+doesn't run and `ddl-auto=validate` fails on the empty DB.
+
+Validated live against docker Postgres 16: wiped the volume, Flyway applied `v1`, Hibernate
+validated, indexed 229 files / 16,374 lines / 0 errors. A second `--full-reindex` logged
+"purging prior snapshot … (16613 node rows)" and left exactly 1 snapshot, 0 orphaned `node`
+rows, and the full FK set confirmed via `information_schema` (`CASCADE`/`SET NULL`).
+
+Deferred: file-level sha256 diffing (the actual incremental reindex) now has `deleteFile` as its
+ready primitive; stale-snapshot deletion is handled for the branch on full-reindex.
+
+### Change log (Flyway + cascade delete)
+
+| File | Date/Time (EST) | Description |
+|------|-----------------|-------------|
+| `static-analysis/build.gradle` | 2026-12-29 10:10 | Add `spring-boot-flyway`, `flyway-core`, `flyway-database-postgresql` |
+| `static-analysis/src/main/resources/application.yml` | 2026-12-29 10:10 | `ddl-auto: update` → `validate` |
+| `static-analysis/src/main/resources/db/migration/V1__init.sql` | 2026-12-29 10:10 | Hand-written baseline schema with cascade/set-null FKs |
+| `static-analysis/src/main/java/com/baylor/code/analysis/repository/IndexSourceNodeRepository.java` | 2026-12-29 10:10 | Add `findIdsByRepositoryIdAndBranch` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/GraphDeleteService.java` | 2026-12-29 10:10 | New: bulk subtree delete via `DELETE FROM node` + cascade FKs |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 10:10 | Purge prior branch snapshots on `--full-reindex` |
+| `static-analysis/README.md` | 2026-12-29 10:10 | Document Flyway-managed schema + `ddl-auto=validate` |
+
+
+

@@ -93,7 +93,22 @@ public class FileIndexer {
         return new FileIndexResult(fileCount, lineCount, errorCount);
     }
 
-    private List<Path> collectFiles(Path root) {
+    /**
+     * Collects indexable files under {@code root}. Discovery prefers {@code git ls-files}
+     * (respects {@code .gitignore}) and falls back to a directory walk when git is unavailable;
+     * both paths funnel through {@link #filterIndexable} so directory exclusions (e.g.
+     * {@code node_modules}) apply uniformly regardless of how files are discovered.
+     */
+    List<Path> collectFiles(Path root) {
+        List<Path> candidates = gitLsFiles(root);
+        if (candidates == null) {
+            candidates = walkFiles(root);
+        }
+        return filterIndexable(root, candidates);
+    }
+
+    /** Returns raw candidate paths from {@code git ls-files}, or {@code null} on any failure. */
+    private List<Path> gitLsFiles(Path root) {
         List<Path> files = new ArrayList<>();
         try {
             Process process = new ProcessBuilder("git", "ls-files", "-c", "-o", "--exclude-standard")
@@ -106,34 +121,37 @@ public class FileIndexer {
                     if (line.isBlank()) {
                         continue;
                     }
-                    Path file = root.resolve(line).normalize();
-                    if (Files.isRegularFile(file) && languageRegistry.isIndexable(extension(file))) {
-                        files.add(file);
-                    }
+                    files.add(root.resolve(line).normalize());
                 }
             }
             int exit = process.waitFor();
             if (exit != 0) {
                 log.warn("git ls-files exited with {}; falling back to directory walk", exit);
-                return walkFiles(root);
+                return null;
             }
         } catch (IOException | InterruptedException e) {
             log.warn("git ls-files unavailable ({}); falling back to directory walk", e.getMessage());
-            return walkFiles(root);
+            return null;
         }
         return files;
     }
 
+    /** Returns every regular file under {@code root}; filtering happens in {@link #filterIndexable}. */
     private List<Path> walkFiles(Path root) {
         try (Stream<Path> stream = Files.walk(root)) {
-            return stream
-                    .filter(Files::isRegularFile)
-                    .filter(p -> languageRegistry.isIndexable(extension(p)))
-                    .filter(p -> !hasSkippedDir(root.relativize(p)))
-                    .toList();
+            return stream.filter(Files::isRegularFile).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** Single filter applied to all discovered candidates, independent of discovery path. */
+    private List<Path> filterIndexable(Path root, List<Path> candidates) {
+        return candidates.stream()
+                .filter(Files::isRegularFile)
+                .filter(p -> languageRegistry.isIndexable(extension(p)))
+                .filter(p -> !hasSkippedDir(root.relativize(p)))
+                .toList();
     }
 
     private boolean hasSkippedDir(Path relative) {

@@ -33,7 +33,7 @@ public class StaticAnalysisApplication implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        indexingService.run(resolveConfigArg(args));
+        indexingService.run(resolveConfigArg(args), hasArg(args, "--full-reindex"));
     }
 
     private static String resolveConfigArg(String[] args) {
@@ -43,6 +43,15 @@ public class StaticAnalysisApplication implements CommandLineRunner {
             }
         }
         return null;
+    }
+
+    private static boolean hasArg(String[] args, String flag) {
+        for (String arg : args) {
+            if (flag.equals(arg)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 

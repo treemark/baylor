@@ -29,5 +29,10 @@ docker compose -f static-analysis/docker-compose.yml up -d
 JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :static-analysis:bootRun
 ```
 
-The schema is managed by Hibernate `ddl-auto=update`; Flyway is deferred until the
-`Node`/`Edge` entity model stabilizes.
+Re-running the same commit is a no-op (an existing `COMPLETED` snapshot is reused). Pass
+`--args='--full-reindex'` to force a fresh snapshot.
+
+The schema is managed by Flyway (`src/main/resources/db/migration/V1__init.sql`); Hibernate runs
+in `ddl-auto=validate`. Foreign keys carry `ON DELETE CASCADE` (inheritance join, containment,
+edge source/target) and `ON DELETE SET NULL` (self-references), enabling bulk subtree deletes
+via `GraphDeleteService`.
