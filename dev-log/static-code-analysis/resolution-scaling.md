@@ -14,6 +14,19 @@ Two related changes to the indexer's reference-resolution passes:
 "Strategy B" (set-based SQL) is documented as a future *in-source-only* optimization — it does
 **not** cover external/library materialization, which is inherently JVM-resident.
 
+Review refinement (2026-12-30): the scoping work broadened from "scope the resolution queries" to
+**index-source ownership of every node**, including library-backed and JDK-backed nodes. Libraries
+are currently globally shared (`V7 UNIQUE (group, artifact, resolved_version)`, `V8 UNIQUE
+(library_id, fqn)`), which is the root of both the resolution leak and the delete gap; JDK identity
+is only `java.specification.version`, so it is no more stable than a dependency coordinate. Final
+plan: (1) make `java_library_node` index-source-owned (V10); (2) bind library-backed *annotation*
+edges per-project in step 4 (every other external ref already binds per-project) instead of via a
+global FQN map at the barrier; (3) keep in-source annotation binding at the barrier, scoped to the
+coordinated set; (4) extend `GraphDeleteService.deleteIndexSource` to also delete library nodes and
+their backed class/method/field nodes; (5) defer configuration-aware resolution (the
+`DependsOnLibraryEdge` already records project + configuration + scope; resolution still uses a
+single `compileClasspath`/`runtimeClasspath`).
+
 ## Background: the FQN-resolution stages
 
 Three distinct operations are all called "FQN resolution"; only one is `.class`-bound:
@@ -74,29 +87,79 @@ holds nothing. Two caveats bound its value:
 
 Revisit B only if, at monorepo scale, the *in-source* join specifically becomes the bottleneck.
 
-## Planned implementation (Strategy A + list scoping)
+## Planned implementation (finalized after review)
 
-- **Repositories**: add list-scoped `IN (:ids)` methods; remove the four global queries
-  (`CallsEdgeRepository.findUnresolved()`, `ReferencesFieldEdgeRepository.findUnresolved()`,
-  `AnnotatesEdgeRepository.findUnresolved()`, `JavaClassNodeRepository.findByKind(ANNOTATION)`).
-- **Resolvers**: `CallFieldResolver.resolve(Collection<UUID>)` and
-  `ReferenceResolver.resolveCrossProject(Collection<UUID>)` take the coordinated snapshot set;
-  `resolveIntraProject` drops `resolveAnnotations` (becomes index-source scoped at the barrier);
-  `AstIndexingService` passes `List.of(indexSourceId)`.
-- **Streaming**: introduce the keyset-paginated + `IN (:refs)` targeted-lookup +
-  `NamedParameterJdbcTemplate` batch-update loop for each pass.
-- **Unchanged**: `CallsEdgeRepository.findUnresolvedByProjectId` (already project-scoped) and the
-  library-method materialization from the prior session.
+Scope: index-source-own every node and scope every cross-project resolution pass to the coordinated
+set. No source changes yet — this is the plan for review.
+
+1. **V10 migration** (`db/migration/V10__library_index_source.sql`):
+   - Clear `java_library_node` first (dev data; cascades to library-backed classes via `ON DELETE
+     CASCADE`, self-ref FKs go `SET NULL`, dependency/call/annotates edges cascade) so `NOT NULL` applies.
+   - `ALTER TABLE java_library_node ADD COLUMN index_source_id uuid NOT NULL` + FK →
+     `index_source_node(id) ON DELETE CASCADE`.
+   - Drop `uq_java_library_coordinate`; add `UNIQUE (index_source_id, group_id, artifact_id, resolved_version)`.
+   - `V8` `(library_id, fqn)` partial unique stays (library_id is now per-source).
+
+2. **Model**: `JavaLibraryNode` + `indexSource` (`@ManyToOne`) and accessor.
+
+3. **Repository**: `JavaLibraryNodeRepository` — replace `findByGroupIdAndArtifactIdAndResolvedVersion`
+   with `findByIndexSourceIdAndGroupIdAndArtifactIdAndResolvedVersion`. `ProjectNodeRepository` — add
+   scalar `findIndexSourceIdByProjectId(UUID)`.
+
+4. **Service**: `JavaLibraryNodeService.findOrCreate(..., indexSourceId)` and `findOrCreateJdk(indexSourceId)`.
+
+5. **Thread `indexSourceId`** (worker threads must not touch lazy FKs): `JavaProjectParser.parse` looks
+   up `indexSourceId` once via `findIndexSourceIdByProjectId`, then passes it to
+   `gradleDependencyParser.parse(project, indexSourceId)` and
+   `referenceResolver.resolveExternal(projectId, indexSourceId, classpath.entries())`. Both the step-2
+   (`GradleDependencyParser`) and step-4 (`ReferenceResolver`) library-materialization paths use it.
+
+6. **List-scoped resolution** (drop the 4 globals): remove `CallsEdgeRepository.findUnresolved()`,
+   `ReferencesFieldEdgeRepository.findUnresolved()`, `AnnotatesEdgeRepository.findUnresolved()`,
+   `JavaClassNodeRepository.findByKind()`. Add `IN (:ids)` list variants for the index-source lookups
+   the resolvers use. `CallFieldResolver.resolve(Collection<UUID>)` and
+   `ReferenceResolver.resolveCrossProject(Collection<UUID>)` take the set; `AstIndexingService` passes
+   `List.of(indexSourceId)`.
+
+7. **Annotation resolution split**:
+   - Step 4 (`resolveExternal`): bind library-backed annotation edges per-project — change
+     `AnnotatesEdgeRepository.findUnresolvedAnnotationFqnsByProjectId` to return `(edgeId, fqn)`, and
+     after materializing each type, bind that project's edges to the materialized node directly.
+   - Step 5 (`resolveAnnotations(Collection<UUID>)`): resolve **in-source only** via
+     `findByKindAndIndexSourceIds(ANNOTATION, ids)` (`kind=ANNOTATION and file.project.indexSource.id in :ids`).
+   - `resolveIntraProject` drops its `resolveAnnotations()` call.
+
+8. **Delete**: `GraphDeleteService.deleteIndexSource` adds `java_library_node` + library-backed
+   `java_class_node`/`java_method_node`/`java_field_node` (join via `java_library_node.index_source_id = :id`)
+   to the delete UNION.
+
+9. **Tests**: update `ReferenceResolverTest` (constructor + `findOrCreate*` mocks + annotation split),
+   `CallFieldResolverTest`, `AstIndexingServiceTest`, `GradleDependencyParserTest` (if it exercises
+   `parse`). New: per-project library-backed annotation binding; `GraphDeleteService` deletes
+   library-backed nodes (no existing test today).
+
+10. **Docs**: `static-analysis/README.md` V10 note; this file's Summary + change log.
+
+**Deferred (separate follow-ups, unchanged by this plan):**
+- Strategy A streaming (keyset pagination + `IN (:refs)` + `NamedParameterJdbcTemplate` batch update).
+- Configuration-aware resolution (index `src/test` + per-configuration classpaths) — the
+  `DependsOnLibraryEdge` already carries `configuration`/`scope`/`direct` to drive it.
 
 ## Recommended next steps
 
-- Implement list scoping (drop the 4 globals; thread `Collection<UUID>`).
-- Implement Strategy A streaming for `CallFieldResolver` and the cross-project/annotation passes.
-- Validate: `:static-analysis:compileJava :static-analysis:test` green; re-run the indexer and
-  confirm no cross-SHA edge mutation.
+1. V10 migration + `JavaLibraryNode` model/repository/service scoping.
+2. Thread `indexSourceId` through `JavaProjectParser` → `GradleDependencyParser` + `ReferenceResolver`.
+3. Drop the 4 globals; add list-scoped `IN (:ids)` methods; convert `CallFieldResolver.resolve` /
+   `ReferenceResolver.resolveCrossProject` to `Collection<UUID>`; `AstIndexingService` passes `List.of(...)`.
+4. Split annotation resolution (per-project library-backed binding in step 4; in-source at the barrier).
+5. Extend `GraphDeleteService.deleteIndexSource` to library-backed nodes.
+6. Update tests; run `:static-analysis:compileJava :static-analysis:test`; re-run the indexer and
+   confirm no cross-SHA edge mutation + clean library deletion on `--full-reindex`.
+7. Then, separately: Strategy A streaming; configuration-aware resolution.
 
 ## Change log
 
 | File | Date/Time (EDT) | Description |
 |------|-----------------|-------------|
 | `dev-log/static-code-analysis/resolution-scaling.md` | 2026-12-30 | New: scoping + scaling design (Strategy A streaming; Strategy B documented with `.class` caveat) |
+| `dev-log/static-code-analysis/resolution-scaling.md` | 2026-12-30 | Plan finalized: index-source library ownership (V10) + per-project annotation binding + delete scoping; config-aware resolution deferred |
