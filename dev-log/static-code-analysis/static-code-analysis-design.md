@@ -6,12 +6,11 @@ We are building a custom static code analysis tool for Baylor Genetics. It uses 
 
 This repo (`baylor`) is the first PoC target. More repos are added over time and discovered via a YAML config file. Baylor's production code is a large Maven monorepo (not yet accessible); the tool must scale to it via batch writes and parallelism.
 
-Decisions confirmed (2026-12-28): schema management via Hibernate `ddl-auto=update` for now (Flyway deferred until the model stabilizes), and `static-analysis` as a subproject of this repo's root Gradle build.
 
 ### Tech stack & exception
 
 - **Spring Boot 4.2 + Hibernate** (Spring Data JPA) on **Java 21**, **PostgreSQL**.
-- **JavaParser** (`javaparser-core` + `javaparser-symbol-solver-core`, 3.25.10 — already on the build-plugin classpath) for AST parsing and method-call resolution.
+- **JavaParser** (`javaparser-core` + `javaparser-symbol-solver-core`, 3.29.0) for AST parsing and method-call resolution.
 - **SnakeYAML** for repo discovery config.
 - **This is a deliberate exception to `AGENTS.md` §6/§7** (documented there): it does **not** build on `:core` and does **not** apply `baylorgenetics.java-conventions`. It is a standalone data/indexing tool, not an MCP server or shell tool.
 
@@ -84,7 +83,6 @@ repositories:
 
 ### Decisions
 
-- Schema management: Hibernate `ddl-auto=update` for now; Flyway deferred until the model stabilizes.
 - Module placement: `static-analysis` as a subproject of this repo's root Gradle build (`include 'static-analysis'`).
 - Spring Boot **4.2.0** (not 3.x): the root build runs Gradle 9.8.0, and Spring Boot 3.x supports only Gradle 7.6.4+/8.4+; 4.2.0 is the first line that supports Gradle 9.x. Dependency versions come from `io.spring.dependency-management` (1.1.7) importing the Spring Boot BOM.
 - Repository vs index source: split into `RepositoryNode` (stable identity) + `IndexSourceNode` (per branch/tag/commit snapshot), matching omega's `IndexSource` semantics with stable repo identity on top.
@@ -103,7 +101,8 @@ repositories:
 - Implement the AST-parsing stage (JavaParser → JavaClassNode/JavaMethodNode/JavaParameterNode/JavaFieldNode/JavaImportNode, then edges incl. `AnnotatesEdge`). The containment stage (repository → index-source → project → file → line) is complete.
 - Implement the dependency stage (`./gradlew dependencies` / `mvn dependency:tree` → JavaLibraryNode + DependsOnLibraryEdge).
 - Decide cascade/delete semantics across the joined hierarchy (DB `ON DELETE CASCADE` can orphan `node` rows).
-- Decide whether `JavaClassNode.kind`/`modifiers` stay `String` or become enums.
+- `JavaClassNode.kind` is now a `ClassKind` enum (CLASS/INTERFACE/ENUM/RECORD/ANNOTATION); resolved.
+  `modifiers` remains a comma-separated `String`.
 - Later: MCP query server on `:agentic-tools:mcp` for agent access to the graph.
 
 ## Change log
@@ -120,3 +119,4 @@ repositories:
 | `dev-log/static-code-analysis/index-pipeline-repo-to-line.md` | 2026-12-28 21:36 | Recorded stage-1 pipeline (repo → index-source → project → file → line) implementation + validation |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 12:00 | Java-prefixed node names; edges stay language-neutral (see rename-java-nodes.md) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 13:15 | Added JavaParameterNode, AnnotatesEdge, method return_type_id; nullable edge.target_id |
+| `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 18:07 | kind → ClassKind enum; symbol-solver call/field resolution noted |

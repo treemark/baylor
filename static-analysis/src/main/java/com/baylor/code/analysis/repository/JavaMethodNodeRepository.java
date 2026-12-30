@@ -21,5 +21,10 @@ public interface JavaMethodNodeRepository extends JpaRepository<JavaMethodNode, 
     @Query("select m from JavaMethodNode m where m.classNode.file.project.indexSource.id = :indexSourceId "
             + "and m.returnType is null and m.returnTypeFqn is not null")
     List<JavaMethodNode> findUnresolvedReturnTypeByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
+
+    /** All in-source methods under an index source, with their declaring class fetched for FQN lookup. */
+    @Query("select m from JavaMethodNode m join fetch m.classNode c "
+            + "where c.file.project.indexSource.id = :indexSourceId")
+    List<JavaMethodNode> findByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
 }
 

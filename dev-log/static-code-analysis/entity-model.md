@@ -54,8 +54,10 @@ Follow-up (2026-12-29): added three AST-era pieces — annotation *usage* as an 
 (element → annotation type; member values JSONB; `edge.target_id` relaxed to nullable since
 annotation types are often external, with `annotation_fqn` authoritative), `JavaParameterNode`
 children of `JavaMethodNode`, and `JavaMethodNode.return_type_id` FK → `JavaClassNode` (SET NULL).
-Lambdas, method references, and type-use annotations deferred. See
-`dev-log/static-code-analysis/annotations-parameters-return-type.md`.
+Follow-up (2026-12-29): `JavaClassNode.kind` became a `ClassKind` enum (CLASS/INTERFACE/ENUM/
+RECORD/ANNOTATION), resolving the open kind decision. CALLS/REFERENCES_FIELD edge targets are now
+resolved via the symbol solver (`JavaStructureParser` emits `declaringTypeFqn.name`;
+`CallFieldResolver` sets `target_id`). See `dev-log/static-code-analysis/symbol-solver-resolution.md`.
 
 ## Recommended next steps
 
@@ -64,8 +66,8 @@ Lambdas, method references, and type-use annotations deferred. See
 - Review cascade/delete semantics: `@OnDelete(CASCADE)` is on parent/child FKs, but joined-table
   inheritance + DB cascade can orphan `node` rows — decide application-managed vs DB cascades
   before writing the reindexing code.
-- Decide whether `JavaClassNode.kind`/`modifiers` stay `String` or become enums.
-- Decide whether `ClassNode.kind`/`modifiers` stay `String` or become enums.
+- `JavaClassNode.kind` is now a `ClassKind` enum (resolved); `modifiers` remains a comma-separated
+  `String`.
 - Implement the indexer pipeline (repository discovery, JavaParser AST parsing, dependency
   resolution).
 
@@ -107,3 +109,4 @@ Lambdas, method references, and type-use annotations deferred. See
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-28 17:31 | Updated MethodNode row, edge table, enums; overrides→FK decision |
 | `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 12:00 | Noted the Java-prefixed node rename (see rename-java-nodes.md) |
 | `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 13:15 | Added annotations-as-edge + parameter node + return-type FK follow-up |
+| `dev-log/static-code-analysis/entity-model.md` | 2026-12-29 18:07 | kind → ClassKind enum; symbol-solver call/field resolution |

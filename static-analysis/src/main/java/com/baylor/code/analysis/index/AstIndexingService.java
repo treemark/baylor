@@ -35,15 +35,18 @@ public class AstIndexingService {
 
     private final ProjectParserService projectParserService;
     private final ReferenceResolver referenceResolver;
+    private final CallFieldResolver callFieldResolver;
     private final ProjectNodeRepository projectNodeRepository;
     private final ExecutorService indexerExecutor;
 
     public AstIndexingService(ProjectParserService projectParserService,
                               ReferenceResolver referenceResolver,
+                              CallFieldResolver callFieldResolver,
                               ProjectNodeRepository projectNodeRepository,
                               ExecutorService indexerExecutor) {
         this.projectParserService = projectParserService;
         this.referenceResolver = referenceResolver;
+        this.callFieldResolver = callFieldResolver;
         this.projectNodeRepository = projectNodeRepository;
         this.indexerExecutor = indexerExecutor;
     }
@@ -71,8 +74,10 @@ public class AstIndexingService {
             }
         }
 
-        // Barrier: with every project's nodes written, resolve cross-project references once.
+        // Barrier: with every project's nodes written, resolve cross-project references once,
+        // then resolve call/field edge targets (which need all methods/fields in the DB).
         referenceResolver.resolveCrossProject(indexSourceId);
+        callFieldResolver.resolve(indexSourceId);
 
         return new AstStageResult(projects.size(), filesParsed, filesFailed, projectsFailed);
     }

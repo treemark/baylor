@@ -4,6 +4,7 @@ import com.baylor.code.analysis.model.edge.AnnotatesEdge;
 import com.baylor.code.analysis.model.edge.CallsEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
 import com.baylor.code.analysis.model.edge.ReferencesFieldEdge;
+import com.baylor.code.analysis.model.node.ClassKind;
 import com.baylor.code.analysis.model.node.FileNode;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import com.baylor.code.analysis.model.node.JavaFieldNode;
@@ -22,7 +23,6 @@ import com.baylor.code.analysis.repository.JavaParameterNodeRepository;
 import com.baylor.code.analysis.repository.ReferencesFieldEdgeRepository;
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
-import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Modifier;
@@ -30,6 +30,7 @@ import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.resolution.declarations.ResolvedFieldDeclaration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -67,9 +68,6 @@ public class JavaStructureParser {
             "StringBuffer", "Iterable", "Comparable", "CharSequence", "Throwable", "Exception",
             "RuntimeException", "Error", "Class", "Enum", "Void", "Record", "AutoCloseable",
             "Cloneable", "Appendable", "Readable", "StackTraceElement");
-
-    private static final JavaParser PARSER = new JavaParser(new ParserConfiguration()
-            .setLanguageLevel(ParserConfiguration.LanguageLevel.POPULAR));
 
     private final JavaClassNodeRepository classRepository;
     private final JavaMethodNodeRepository methodRepository;
@@ -111,8 +109,8 @@ public class JavaStructureParser {
      * Parses {@code absolutePath} and persists its structural nodes in one per-file transaction.
      * Returns true when the file was marked PARSED, false when it failed (marked FAILED).
      */
-    public boolean parse(UUID fileId, Path absolutePath) {
-        CompilationUnit cu = parseUnit(absolutePath);
+    public boolean parse(JavaParser parser, UUID fileId, Path absolutePath) {
+        CompilationUnit cu = parseUnit(parser, absolutePath);
         if (cu == null) {
             markFailed(fileId);
             return false;
@@ -135,9 +133,9 @@ public class JavaStructureParser {
         return true;
     }
 
-    private CompilationUnit parseUnit(Path absolutePath) {
+    private CompilationUnit parseUnit(JavaParser parser, Path absolutePath) {
         try {
-            ParseResult<CompilationUnit> result = PARSER.parse(absolutePath);
+            ParseResult<CompilationUnit> result = parser.parse(absolutePath);
             if (!result.isSuccessful() || result.getResult().isEmpty()) {
                 log.warn("Java parse failed for {}: {}", absolutePath, result.getProblems());
                 return null;
@@ -308,7 +306,7 @@ public class JavaStructureParser {
         collectAnnotations(type.getAnnotations(), packageName, imports, cls.annotations);
 
         if (type instanceof ClassOrInterfaceDeclaration c) {
-            cls.node.setKind(c.isInterface() ? "INTERFACE" : "CLASS");
+            cls.node.setKind(c.isInterface() ? ClassKind.INTERFACE : ClassKind.CLASS);
             if (!c.isInterface() && !c.getExtendedTypes().isEmpty()) {
                 cls.node.setSuperclassFqn(resolveType(c.getExtendedTypes().get(0).asString(), packageName, imports));
             }
@@ -330,7 +328,7 @@ public class JavaStructureParser {
                 emitField(f, packageName, imports, cls);
             }
         } else if (type instanceof EnumDeclaration e) {
-            cls.node.setKind("ENUM");
+            cls.node.setKind(ClassKind.ENUM);
             for (EnumConstantDeclaration constant : e.getEntries()) {
                 FieldEmission f = new FieldEmission();
                 f.node.setName(constant.getNameAsString());
@@ -350,7 +348,7 @@ public class JavaStructureParser {
                 emitField(f, packageName, imports, cls);
             }
         } else if (type instanceof RecordDeclaration r) {
-            cls.node.setKind("RECORD");
+            cls.node.setKind(ClassKind.RECORD);
             for (Parameter param : r.getParameters()) {
                 FieldEmission f = new FieldEmission();
                 f.node.setName(param.getNameAsString());
@@ -371,7 +369,7 @@ public class JavaStructureParser {
                 emitField(f, packageName, imports, cls);
             }
         } else if (type instanceof AnnotationDeclaration a) {
-            cls.node.setKind("ANNOTATION");
+            cls.node.setKind(ClassKind.ANNOTATION);
             for (BodyDeclaration<?> member : a.getMembers()) {
                 if (member instanceof AnnotationMemberDeclaration amd) {
                     emitAnnotationMember(amd, packageName, imports, cls);
@@ -397,8 +395,8 @@ public class JavaStructureParser {
         collectAnnotations(method.getAnnotations(), packageName, imports, m.annotations);
         emitParameters(method.getParameters(), packageName, imports, m);
         m.node.setSignature(signature(cls.node.getFqn(), method.getNameAsString(), method.getParameters()));
-        m.calls.addAll(extractCalls(method.getBody().orElse(null)));
-        m.fieldRefs.addAll(extractFieldRefs(method.getBody().orElse(null)));
+        m.calls.addAll(extractCallsResolved(method.getBody().orElse(null)));
+        m.fieldRefs.addAll(extractFieldRefsResolved(method.getBody().orElse(null)));
         cls.methods.add(m);
     }
 
@@ -412,8 +410,8 @@ public class JavaStructureParser {
         collectAnnotations(ctor.getAnnotations(), packageName, imports, m.annotations);
         emitParameters(ctor.getParameters(), packageName, imports, m);
         m.node.setSignature(signature(cls.node.getFqn(), ctor.getNameAsString(), ctor.getParameters()));
-        m.calls.addAll(extractCalls(ctor.getBody()));
-        m.fieldRefs.addAll(extractFieldRefs(ctor.getBody()));
+        m.calls.addAll(extractCallsResolved(ctor.getBody()));
+        m.fieldRefs.addAll(extractFieldRefsResolved(ctor.getBody()));
         cls.methods.add(m);
     }
 
@@ -497,6 +495,56 @@ public class JavaStructureParser {
         return refs;
     }
 
+    /** Solver-aware call-site extraction: resolves each call to {@code declaringTypeFqn.name},
+     *  falling back to the scope-qualified name when the symbol solver cannot resolve it. */
+    static List<CallEmission> extractCallsResolved(BlockStmt body) {
+        List<CallEmission> calls = new ArrayList<>();
+        if (body == null) {
+            return calls;
+        }
+        for (MethodCallExpr call : body.findAll(MethodCallExpr.class)) {
+            int line = call.getBegin().map(p -> p.line).orElse(0);
+            calls.add(new CallEmission(line, call.getArguments().size(), resolveCallRef(call)));
+        }
+        return calls;
+    }
+
+    static String resolveCallRef(MethodCallExpr call) {
+        try {
+            return call.resolve().declaringType().getQualifiedName() + "." + call.getNameAsString();
+        } catch (RuntimeException e) {
+            String scope = call.getScope().map(s -> s.toString()).orElse(null);
+            return (scope == null || scope.isBlank())
+                    ? call.getNameAsString()
+                    : scope + "." + call.getNameAsString();
+        }
+    }
+
+    /** Solver-aware field-reference extraction: resolves each access to {@code declaringTypeFqn.name},
+     *  falling back to the scope-qualified name when the symbol solver cannot resolve it. */
+    static List<String> extractFieldRefsResolved(BlockStmt body) {
+        List<String> refs = new ArrayList<>();
+        if (body == null) {
+            return refs;
+        }
+        for (FieldAccessExpr access : body.findAll(FieldAccessExpr.class)) {
+            refs.add(resolveFieldRef(access));
+        }
+        return refs;
+    }
+
+    static String resolveFieldRef(FieldAccessExpr access) {
+        try {
+            var resolved = access.resolve();
+            if (resolved instanceof ResolvedFieldDeclaration field) {
+                return field.declaringType().getQualifiedName() + "." + access.getNameAsString();
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to best-effort
+        }
+        return access.getScope().toString() + "." + access.getNameAsString();
+    }
+
     private void collectAnnotations(List<AnnotationExpr> annotations, String packageName,
                                     Map<String, String> imports, List<AnnotationUsage> out) {
         for (AnnotationExpr annotation : annotations) {
@@ -530,14 +578,45 @@ public class JavaStructureParser {
     }
 
     private String exprToJson(Expression expr) {
-        if (expr instanceof StringLiteralExpr s) return "\"" + s.getValue().replace("\"", "\\\"") + "\"";
+        if (expr instanceof StringLiteralExpr s) return "\"" + jsonString(s.getValue()) + "\"";
+        if (expr instanceof TextBlockLiteralExpr t) return "\"" + jsonString(t.getValue()) + "\"";
         if (expr instanceof BooleanLiteralExpr b) return b.getValue() ? "true" : "false";
         if (expr instanceof IntegerLiteralExpr i) return i.getValue();
         if (expr instanceof LongLiteralExpr l) return l.getValue();
-        if (expr instanceof DoubleLiteralExpr d) return d.getValue();
-        if (expr instanceof CharLiteralExpr c) return "\"" + c.getValue() + "\"";
+        if (expr instanceof DoubleLiteralExpr d) {
+            String v = d.getValue();
+            return ("NaN".equals(v) || "Infinity".equals(v) || "-Infinity".equals(v))
+                    ? "\"" + jsonString(v) + "\""
+                    : v;
+        }
+        if (expr instanceof CharLiteralExpr c) return "\"" + jsonString(c.getValue()) + "\"";
         if (expr instanceof NullLiteralExpr) return "null";
-        return "\"" + expr.toString().replace("\"", "\\\"") + "\"";
+        return "\"" + jsonString(expr.toString()) + "\"";
+    }
+
+    /** Escapes a string for embedding as a JSON string value (text blocks, newlines, control chars). */
+    private static String jsonString(String value) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
     }
 
     private static final class Emission {

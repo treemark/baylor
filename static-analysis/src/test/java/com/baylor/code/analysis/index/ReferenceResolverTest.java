@@ -2,6 +2,7 @@ package com.baylor.code.analysis.index;
 
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
+import com.baylor.code.analysis.model.node.ClassKind;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import com.baylor.code.analysis.model.node.JavaLibraryNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
@@ -64,7 +65,7 @@ class ReferenceResolverTest {
         when(implementsRepo.getReferenceById(edgeId)).thenReturn(implementsEdge);
 
         JavaClassNode annotation = classNode("com.Anno");
-        when(classRepo.findByKind("ANNOTATION")).thenReturn(List.of(annotation));
+        when(classRepo.findByKind(ClassKind.ANNOTATION)).thenReturn(List.of(annotation));
         AnnotatesEdge annotates = new AnnotatesEdge();
         annotates.setAnnotationFqn("com.Anno");
         when(annotatesRepo.findUnresolved()).thenReturn(List.of(annotates));
@@ -95,7 +96,7 @@ class ReferenceResolverTest {
         when(classRepo.findUnresolvedSuperclassByIndexSourceId(indexSourceId)).thenReturn(List.of(foo));
         when(methodRepo.findUnresolvedReturnTypeByIndexSourceId(indexSourceId)).thenReturn(List.of());
         when(implementsRepo.findUnresolvedByIndexSourceId(indexSourceId)).thenReturn(List.of());
-        when(classRepo.findByKind("ANNOTATION")).thenReturn(List.of());
+        when(classRepo.findByKind(ClassKind.ANNOTATION)).thenReturn(List.of());
         when(annotatesRepo.findUnresolved()).thenReturn(List.of());
 
         new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,

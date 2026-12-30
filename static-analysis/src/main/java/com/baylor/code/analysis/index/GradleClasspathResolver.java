@@ -35,39 +35,51 @@ public class GradleClasspathResolver {
     private static final Logger log = LoggerFactory.getLogger(GradleClasspathResolver.class);
 
     private static final int TIMEOUT_SECONDS = 120;
-    private static final String MARKER = "CLASSPATH_ENTRY:";
+    private static final String ENTRY_MARKER = "CLASSPATH_ENTRY:";
+    private static final String PATH_MARKER = "CLASSPATH_PATH:";
 
-    private final Map<String, List<ClasspathEntry>> cache = new ConcurrentHashMap<>();
+    private final Map<String, ResolvedClasspath> cache = new ConcurrentHashMap<>();
 
     /** A resolved classpath artifact: its JAR file plus Maven coordinates. */
     public record ClasspathEntry(Path jar, String groupId, String artifactId, String version) {}
 
-    /** Returns the resolved classpath entries for {@code colonPath} (e.g. {@code ":sub:a"}), or empty on failure. */
+    /** A resolved classpath: coordinate-bearing external entries + the full path list (jars + dirs). */
+    public record ResolvedClasspath(List<ClasspathEntry> entries, List<Path> paths) {}
+
+    /** Returns the coordinate-bearing classpath entries for {@code colonPath} (e.g. {@code ":sub:a"}), or empty on failure. */
     public List<ClasspathEntry> getClasspath(Path buildRoot, String colonPath) {
-        return cache.computeIfAbsent(colonPath, key -> resolve(buildRoot, key));
+        return resolveClasspath(buildRoot, colonPath).entries();
     }
 
-    private List<ClasspathEntry> resolve(Path buildRoot, String colonPath) {
+    /** Resolves the full classpath (entries + paths) for {@code colonPath}, cached per colon path. */
+    public ResolvedClasspath resolveClasspath(Path buildRoot, String colonPath) {
+        return cache.computeIfAbsent(colonPath, key -> doResolve(buildRoot, key));
+    }
+
+    private ResolvedClasspath doResolve(Path buildRoot, String colonPath) {
         List<ClasspathEntry> entries = new ArrayList<>();
+        List<Path> paths = new ArrayList<>();
         Path initScript;
         try {
             initScript = writeInitScript();
         } catch (IOException e) {
             log.warn("Could not write classpath init script: {}", e.getMessage());
-            return entries;
+            return new ResolvedClasspath(entries, paths);
         }
 
         for (String configuration : List.of("compileClasspath", "runtimeClasspath")) {
-            entries.addAll(runGradleClasspath(buildRoot, colonPath, configuration, initScript));
+            ResolvedClasspath output = runGradleClasspath(buildRoot, colonPath, configuration, initScript);
+            entries.addAll(output.entries());
+            paths.addAll(output.paths());
             if (!entries.isEmpty()) {
                 break;
             }
         }
-        log.info("Resolved {} classpath JAR(s) for Gradle project {}", entries.size(), colonPath);
-        return entries;
+        log.info("Resolved {} classpath JAR(s) / {} path(s) for Gradle project {}", entries.size(), paths.size(), colonPath);
+        return new ResolvedClasspath(entries, paths);
     }
 
-    private List<ClasspathEntry> runGradleClasspath(Path buildRoot, String colonPath, String configuration, Path initScript) {
+    private ResolvedClasspath runGradleClasspath(Path buildRoot, String colonPath, String configuration, Path initScript) {
         String taskName = colonPath.isEmpty()
                 ? ":printClasspath_" + configuration
                 : colonPath + ":printClasspath_" + configuration;
@@ -96,17 +108,17 @@ public class GradleClasspathResolver {
             }
             log.debug("Classpath resolution failed for {}: {}", taskName, e.getMessage());
         }
-        return parseClasspathOutput(lines);
+        return new ResolvedClasspath(parseClasspathOutput(lines), parseClasspathPaths(lines));
     }
 
     /** Parses {@code CLASSPATH_ENTRY:} marker lines to existing JAR entries (package-private for tests). */
     static List<ClasspathEntry> parseClasspathOutput(List<String> lines) {
         List<ClasspathEntry> entries = new ArrayList<>();
         for (String line : lines) {
-            if (!line.startsWith(MARKER)) {
+            if (!line.startsWith(ENTRY_MARKER)) {
                 continue;
             }
-            String[] parts = line.substring(MARKER.length()).split("::", 4);
+            String[] parts = line.substring(ENTRY_MARKER.length()).split("::", 4);
             if (parts.length < 4) {
                 continue;
             }
@@ -116,6 +128,21 @@ public class GradleClasspathResolver {
             }
         }
         return entries;
+    }
+
+    /** Parses {@code CLASSPATH_PATH:} marker lines to existing classpath paths (package-private for tests). */
+    static List<Path> parseClasspathPaths(List<String> lines) {
+        List<Path> paths = new ArrayList<>();
+        for (String line : lines) {
+            if (!line.startsWith(PATH_MARKER)) {
+                continue;
+            }
+            Path path = Path.of(line.substring(PATH_MARKER.length()).trim());
+            if (Files.exists(path)) {
+                paths.add(path);
+            }
+        }
+        return paths;
     }
 
     /** Returns the first classpath entry whose JAR contains {@code fqn} as a class file, else empty. */
@@ -156,6 +183,13 @@ public class GradleClasspathResolver {
                                             if (mv != null) {
                                                 def id = mv.id
                                                 println "CLASSPATH_ENTRY:${id.group}::${id.name}::${id.version ?: ''}::${artifact.file.absolutePath}"
+                                            }
+                                        }
+                                        // Full compile classpath (external jars + project-dependency output
+                                        // dirs), used by the symbol solver to resolve sibling/upstream types.
+                                        if (configName == 'compileClasspath') {
+                                            config.files.each { file ->
+                                                println "CLASSPATH_PATH:${file.absolutePath}"
                                             }
                                         }
                                     } catch (Exception e) {

@@ -2,6 +2,7 @@ package com.baylor.code.analysis.index;
 
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
+import com.baylor.code.analysis.model.node.ClassKind;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import com.baylor.code.analysis.model.node.JavaLibraryNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
@@ -162,7 +163,7 @@ public class ReferenceResolver {
                 node.setLibrary(libraryRepository.getReferenceById(libraryId));
                 node.setFqn(fqn);
                 node.setSimpleName(simpleName(fqn));
-                node.setKind("CLASS");
+                node.setKind(ClassKind.CLASS);
                 return classRepository.save(node);
             });
         } catch (DataIntegrityViolationException e) {
@@ -210,7 +211,7 @@ public class ReferenceResolver {
     }
 
     private void resolveAnnotations() {
-        Map<String, JavaClassNode> annotations = indexByFqn(classRepository.findByKind("ANNOTATION"));
+        Map<String, JavaClassNode> annotations = indexByFqn(classRepository.findByKind(ClassKind.ANNOTATION));
         for (AnnotatesEdge edge : annotatesRepository.findUnresolved()) {
             JavaClassNode target = annotations.get(edge.getAnnotationFqn());
             if (target != null) {

@@ -46,7 +46,7 @@ class AstIndexingServiceTest {
         when(parserService.parse(p2)).thenReturn(new ParseResult(p2.getId(), true, 3, 2, null));
 
         AstIndexingService service =
-                new AstIndexingService(parserService, referenceResolver, projectRepository, executor);
+                new AstIndexingService(parserService, referenceResolver, mock(CallFieldResolver.class), projectRepository, executor);
         AstIndexingService.AstStageResult result = service.parseIndexSource(indexSourceId);
 
         assertEquals(2, result.projects());
@@ -70,7 +70,7 @@ class AstIndexingServiceTest {
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("boom")));
 
         AstIndexingService service =
-                new AstIndexingService(parserService, referenceResolver, projectRepository, executor);
+                new AstIndexingService(parserService, referenceResolver, mock(CallFieldResolver.class), projectRepository, executor);
         AstIndexingService.AstStageResult result = service.parseIndexSource(indexSourceId);
 
         assertEquals(1, result.projects());
@@ -97,7 +97,7 @@ class AstIndexingServiceTest {
         when(executor.submit(any(Callable.class))).thenReturn(timedOut);
 
         AstIndexingService service =
-                new AstIndexingService(parserService, referenceResolver, projectRepository, executor);
+                new AstIndexingService(parserService, referenceResolver, mock(CallFieldResolver.class), projectRepository, executor);
         AstIndexingService.AstStageResult result = service.parseIndexSource(indexSourceId);
 
         assertEquals(1, result.projectsFailed());
@@ -115,7 +115,7 @@ class AstIndexingServiceTest {
         when(projectRepository.findByIndexSourceId(indexSourceId)).thenReturn(List.of());
 
         AstIndexingService service =
-                new AstIndexingService(parserService, referenceResolver, projectRepository, executor);
+                new AstIndexingService(parserService, referenceResolver, mock(CallFieldResolver.class), projectRepository, executor);
         AstIndexingService.AstStageResult result = service.parseIndexSource(indexSourceId);
 
         assertEquals(0, result.projects());

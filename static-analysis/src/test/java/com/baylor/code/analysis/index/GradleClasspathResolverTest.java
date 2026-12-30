@@ -36,6 +36,22 @@ class GradleClasspathResolverTest {
     }
 
     @Test
+    void parseClasspathPathsKeepsOnlyExistingPaths() throws IOException {
+        Path dir = tempDir.resolve("classes");
+        Files.createDirectories(dir);
+        Path jar = tempDir.resolve("lib.jar");
+        Files.createFile(jar);
+
+        List<String> lines = List.of(
+                "CLASSPATH_PATH:" + dir,
+                "CLASSPATH_PATH:" + jar,
+                "CLASSPATH_PATH:" + tempDir.resolve("missing"),
+                "CLASSPATH_ENTRY:g::a::1::" + jar);
+
+        assertEquals(List.of(dir, jar), GradleClasspathResolver.parseClasspathPaths(lines));
+    }
+
+    @Test
     void findLibraryLocatesJarByClassFqn() throws IOException {
         Path jar = tempDir.resolve("ext-1.0.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {

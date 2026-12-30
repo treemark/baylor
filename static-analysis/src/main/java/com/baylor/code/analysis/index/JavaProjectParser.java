@@ -5,6 +5,7 @@ import com.baylor.code.analysis.model.node.FileNode;
 import com.baylor.code.analysis.model.node.ProjectNode;
 import com.baylor.code.analysis.repository.FileNodeRepository;
 import com.baylor.code.analysis.repository.ProjectNodeRepository;
+import com.github.javaparser.JavaParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,7 @@ public class JavaProjectParser implements ProjectParser {
     private final GradleDependencyParser gradleDependencyParser;
     private final GradleClasspathResolver gradleClasspathResolver;
     private final ReferenceResolver referenceResolver;
+    private final TypeSolverFactory typeSolverFactory;
 
     public JavaProjectParser(ProjectCompilationService compilationService,
                              FileNodeRepository fileNodeRepository,
@@ -42,7 +44,8 @@ public class JavaProjectParser implements ProjectParser {
                              JavaStructureParser structureParser,
                              GradleDependencyParser gradleDependencyParser,
                              GradleClasspathResolver gradleClasspathResolver,
-                             ReferenceResolver referenceResolver) {
+                             ReferenceResolver referenceResolver,
+                             TypeSolverFactory typeSolverFactory) {
         this.compilationService = compilationService;
         this.fileNodeRepository = fileNodeRepository;
         this.projectNodeRepository = projectNodeRepository;
@@ -50,6 +53,7 @@ public class JavaProjectParser implements ProjectParser {
         this.gradleDependencyParser = gradleDependencyParser;
         this.gradleClasspathResolver = gradleClasspathResolver;
         this.referenceResolver = referenceResolver;
+        this.typeSolverFactory = typeSolverFactory;
     }
 
     @Override
@@ -90,27 +94,30 @@ public class JavaProjectParser implements ProjectParser {
                     "compiled output missing: " + compiledOutput);
         }
 
-        // 4. Structural emit (step 1), then step 2 (dependencies), step 3 (intra-project
-        //    resolution), and step 4 (external jar refs). Step 5 (cross-project) runs once per
-        //    index source after the barrier, in AstIndexingService.
-        ParseResult result = emitStructure(project, pending);
+        // 4. Resolve the classpath up front so the symbol solver can resolve library + sibling types
+        //    during structural emit, then emit (step 1), enumerate dependencies (step 2), resolve
+        //    intra-project FKs/edges (step 3) and external jar refs (step 4). Step 5 (cross-project
+        //    + call/field targets) runs once per index source after the barrier.
+        GradleClasspathResolver.ResolvedClasspath classpath =
+                project.getBuildTool() == ProjectNode.BuildTool.GRADLE
+                        ? resolveClasspath(project)
+                        : new GradleClasspathResolver.ResolvedClasspath(List.of(), List.of());
+        ParseResult result = emitStructure(project, pending, classpath.paths());
         if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
             gradleDependencyParser.parse(project);
         }
         referenceResolver.resolveIntraProject(project.getId());
         if (project.getBuildTool() == ProjectNode.BuildTool.GRADLE) {
-            resolveExternalRefs(project);
+            referenceResolver.resolveExternal(project.getId(), classpath.entries());
         }
         return result;
     }
 
-    /** Step 4: resolve the project's external superclasses/interfaces to library-backed classes. */
-    private void resolveExternalRefs(ProjectNode project) {
+    /** Resolves the project's full classpath (dependency entries + compiled paths, cached). */
+    private GradleClasspathResolver.ResolvedClasspath resolveClasspath(ProjectNode project) {
         Path projectPath = Path.of(project.getPath()).toAbsolutePath().normalize();
         Path buildRoot = GradlePaths.buildRoot(projectPath);
-        List<GradleClasspathResolver.ClasspathEntry> classpath = gradleClasspathResolver
-                .getClasspath(buildRoot, GradlePaths.colonPath(projectPath, buildRoot));
-        referenceResolver.resolveExternal(project.getId(), classpath);
+        return gradleClasspathResolver.resolveClasspath(buildRoot, GradlePaths.colonPath(projectPath, buildRoot));
     }
 
     /** Compiled classes root: Gradle {@code build/classes/java/main}, Maven {@code target/classes}. */
@@ -122,15 +129,17 @@ public class JavaProjectParser implements ProjectParser {
     }
 
     /** Structural emit (step 1): parse each PENDING file via {@link JavaStructureParser}. */
-    private ParseResult emitStructure(ProjectNode project, List<FileNode> pending) {
+    private ParseResult emitStructure(ProjectNode project, List<FileNode> pending, List<Path> classpathPaths) {
         Path repoRoot = projectNodeRepository.findIndexSourceRootPathById(project.getId())
                 .map(Path::of)
                 .orElse(Path.of(project.getPath()));
+        Path projectPath = Path.of(project.getPath()).toAbsolutePath().normalize();
+        JavaParser parser = typeSolverFactory.newParser(projectPath.resolve("src/main/java"), classpathPaths);
         int parsed = 0;
         int failed = 0;
         for (FileNode file : pending) {
             Path absolutePath = repoRoot.resolve(file.getPath());
-            if (structureParser.parse(file.getId(), absolutePath)) {
+            if (structureParser.parse(parser, file.getId(), absolutePath)) {
                 parsed++;
             } else {
                 failed++;

@@ -37,9 +37,10 @@ public class JavaClassNode extends Node {
     @Column(name = "simple_name", nullable = false)
     private String simpleName;
 
-    /** Kind of declaration, e.g. CLASS, INTERFACE, ENUM, RECORD, ANNOTATION. */
+    /** Kind of declaration: class, interface, enum, record, or annotation. */
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private String kind;
+    private ClassKind kind;
 
     @Column(name = "package_name")
     private String packageName;
@@ -93,11 +94,11 @@ public class JavaClassNode extends Node {
         this.simpleName = simpleName;
     }
 
-    public String getKind() {
+    public ClassKind getKind() {
         return kind;
     }
 
-    public void setKind(String kind) {
+    public void setKind(ClassKind kind) {
         this.kind = kind;
     }
 

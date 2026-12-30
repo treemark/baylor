@@ -1,5 +1,6 @@
 package com.baylor.code.analysis.repository;
 
+import com.baylor.code.analysis.model.node.ClassKind;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -29,7 +30,7 @@ public interface JavaClassNodeRepository extends JpaRepository<JavaClassNode, UU
             + "and c.superclass is null and c.superclassFqn is not null")
     List<JavaClassNode> findUnresolvedSuperclassByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
 
-    List<JavaClassNode> findByKind(String kind);
+    List<JavaClassNode> findByKind(ClassKind kind);
 
     /** Library-backed class dedupe (step 4): one node per (library, fqn), enforced by V8's unique index. */
     Optional<JavaClassNode> findByLibraryIdAndFqn(UUID libraryId, String fqn);
