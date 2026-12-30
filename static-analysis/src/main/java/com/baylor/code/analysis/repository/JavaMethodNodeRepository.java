@@ -26,5 +26,17 @@ public interface JavaMethodNodeRepository extends JpaRepository<JavaMethodNode, 
     @Query("select m from JavaMethodNode m join fetch m.classNode c "
             + "where c.file.project.indexSource.id = :indexSourceId")
     List<JavaMethodNode> findByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
+
+    /** All in-source methods under a project (for override resolution's signature index). */
+    @Query("select m from JavaMethodNode m where m.classNode.file.project.id = :projectId")
+    List<JavaMethodNode> findByProjectId(@Param("projectId") UUID projectId);
+
+    @Query("select m from JavaMethodNode m where m.classNode.file.project.id = :projectId "
+            + "and m.overriddenMethod is null and m.overriddenSignature is not null")
+    List<JavaMethodNode> findUnresolvedOverrideByProjectId(@Param("projectId") UUID projectId);
+
+    @Query("select m from JavaMethodNode m where m.classNode.file.project.indexSource.id = :indexSourceId "
+            + "and m.overriddenMethod is null and m.overriddenSignature is not null")
+    List<JavaMethodNode> findUnresolvedOverrideByIndexSourceId(@Param("indexSourceId") UUID indexSourceId);
 }
 

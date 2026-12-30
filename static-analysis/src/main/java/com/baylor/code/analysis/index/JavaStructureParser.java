@@ -23,6 +23,7 @@ import com.baylor.code.analysis.repository.JavaParameterNodeRepository;
 import com.baylor.code.analysis.repository.ReferencesFieldEdgeRepository;
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
+import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Modifier;
@@ -31,6 +32,9 @@ import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.resolution.declarations.ResolvedFieldDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
+import com.github.javaparser.resolution.types.ResolvedType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -46,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Structural emitter (pipeline step 1): parses one source file with a plain {@link JavaParser}
@@ -394,7 +399,11 @@ public class JavaStructureParser {
         m.node.setConstructor(false);
         collectAnnotations(method.getAnnotations(), packageName, imports, m.annotations);
         emitParameters(method.getParameters(), packageName, imports, m);
-        m.node.setSignature(signature(cls.node.getFqn(), method.getNameAsString(), method.getParameters()));
+        String resolvedSig = resolvedSignature(method);
+        m.node.setSignature(resolvedSig != null
+                ? resolvedSig
+                : signature(cls.node.getFqn(), method.getNameAsString(), method.getParameters()));
+        m.node.setOverriddenSignature(resolveOverriddenSignature(method));
         m.calls.addAll(extractCallsResolved(method.getBody().orElse(null)));
         m.fieldRefs.addAll(extractFieldRefsResolved(method.getBody().orElse(null)));
         cls.methods.add(m);
@@ -543,6 +552,72 @@ public class JavaStructureParser {
             // fall through to best-effort
         }
         return access.getScope().toString() + "." + access.getNameAsString();
+    }
+
+    /** Solver-aware method signature: canonical {@code declaringTypeFqn.name(erasedParamTypes)} for
+     *  the resolved method, or null when it cannot be resolved. Stored on {@code signature} so the
+     *  override resolver can match {@code overridden_signature} to the overridden method exactly. */
+    static String resolvedSignature(MethodDeclaration method) {
+        try {
+            return canonicalSignature(method.resolve());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Solver-aware override detection: returns the canonical signature of the method this one
+     *  overrides (nearest ancestor declaring an identical name + erased parameter types), or null
+     *  when it overrides nothing or resolution fails. Static/private methods never override. */
+    static String resolveOverriddenSignature(MethodDeclaration method) {
+        if (method.isStatic() || method.isPrivate()) {
+            return null;
+        }
+        try {
+            ResolvedMethodDeclaration resolved = method.resolve();
+            for (ResolvedReferenceType ancestor : resolved.declaringType().getAncestors(true)) {
+                var ancestorDecl = ancestor.getTypeDeclaration().orElse(null);
+                if (ancestorDecl == null) {
+                    continue;
+                }
+                for (ResolvedMethodDeclaration candidate : ancestorDecl.getDeclaredMethods()) {
+                    if (overrides(resolved, candidate)) {
+                        return canonicalSignature(candidate);
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            // resolution not available — leave null
+        }
+        return null;
+    }
+
+    private static boolean overrides(ResolvedMethodDeclaration resolved, ResolvedMethodDeclaration candidate) {
+        if (!candidate.getName().equals(resolved.getName())
+                || candidate.getNumberOfParams() != resolved.getNumberOfParams()
+                || candidate.isStatic()
+                || candidate.accessSpecifier() == AccessSpecifier.PRIVATE) {
+            return false;
+        }
+        for (int i = 0; i < resolved.getNumberOfParams(); i++) {
+            if (!erasedFqn(resolved.getParam(i).getType()).equals(erasedFqn(candidate.getParam(i).getType()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String canonicalSignature(ResolvedMethodDeclaration method) {
+        String params = IntStream.range(0, method.getNumberOfParams())
+                .mapToObj(i -> erasedFqn(method.getParam(i).getType()))
+                .collect(Collectors.joining(","));
+        return method.declaringType().getQualifiedName() + "." + method.getName() + "(" + params + ")";
+    }
+
+    private static String erasedFqn(ResolvedType type) {
+        if (type.isReferenceType()) {
+            return type.asReferenceType().getQualifiedName();
+        }
+        return type.describe();
     }
 
     private void collectAnnotations(List<AnnotationExpr> annotations, String packageName,

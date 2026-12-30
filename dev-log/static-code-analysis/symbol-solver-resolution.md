@@ -52,8 +52,6 @@ calls rose 36 → 96.
 
 ## Recommended next steps
 
-- Resolve `overridden_method_id` (override detection still unimplemented — the structural emitter
-  does not compute override relationships).
 - Cross-check source-derived type FQNs (superclass/return/interface/field/param) against the symbol
   solver's resolution; currently those FQNs are still import-guessed (compiler-resolved FQN should win).
 - Maven dependency enumeration + parser-path validation (still Gradle-only).

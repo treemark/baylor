@@ -74,6 +74,8 @@ public class ReferenceResolver {
             resolveSuperclasses(classRepository.findUnresolvedSuperclassByProjectId(projectId), byFqn);
             resolveReturnTypes(methodRepository.findUnresolvedReturnTypeByProjectId(projectId), byFqn);
             resolveImplements(implementsRepository.findUnresolvedByProjectId(projectId), byFqn);
+            resolveOverrides(methodRepository.findByProjectId(projectId),
+                    methodRepository.findUnresolvedOverrideByProjectId(projectId));
             resolveAnnotations();
         });
     }
@@ -85,6 +87,8 @@ public class ReferenceResolver {
             resolveSuperclasses(classRepository.findUnresolvedSuperclassByIndexSourceId(indexSourceId), byFqn);
             resolveReturnTypes(methodRepository.findUnresolvedReturnTypeByIndexSourceId(indexSourceId), byFqn);
             resolveImplements(implementsRepository.findUnresolvedByIndexSourceId(indexSourceId), byFqn);
+            resolveOverrides(methodRepository.findByIndexSourceId(indexSourceId),
+                    methodRepository.findUnresolvedOverrideByIndexSourceId(indexSourceId));
             resolveAnnotations();
         });
     }
@@ -216,6 +220,24 @@ public class ReferenceResolver {
             JavaClassNode target = annotations.get(edge.getAnnotationFqn());
             if (target != null) {
                 edge.setTargetId(target.getId());
+            }
+        }
+    }
+
+    /** Resolves {@code overridden_method_id} by matching each method's {@code overridden_signature}
+     *  to the {@code signature} of the in-source method it overrides. External/JDK targets have no
+     *  matching in-source method and stay as a provenance string with a null self-FK. */
+    private void resolveOverrides(List<JavaMethodNode> allMethods, List<JavaMethodNode> unresolved) {
+        Map<String, JavaMethodNode> bySignature = new HashMap<>();
+        for (JavaMethodNode m : allMethods) {
+            if (m.getSignature() != null) {
+                bySignature.putIfAbsent(m.getSignature(), m);
+            }
+        }
+        for (JavaMethodNode m : unresolved) {
+            JavaMethodNode target = bySignature.get(m.getOverriddenSignature());
+            if (target != null) {
+                m.setOverriddenMethod(target);
             }
         }
     }

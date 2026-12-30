@@ -108,6 +108,35 @@ class ReferenceResolverTest {
     }
 
     @Test
+    void resolveIntraProjectResolvesOverriddenMethod() {
+        JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
+        JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
+        ImplementsEdgeRepository implementsRepo = mock(ImplementsEdgeRepository.class);
+        AnnotatesEdgeRepository annotatesRepo = mock(AnnotatesEdgeRepository.class);
+        UUID projectId = UUID.randomUUID();
+
+        when(classRepo.findByProjectId(projectId)).thenReturn(List.of());
+        when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of());
+        when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
+        when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+        when(classRepo.findByKind(ClassKind.ANNOTATION)).thenReturn(List.of());
+        when(annotatesRepo.findUnresolved()).thenReturn(List.of());
+
+        JavaMethodNode base = method("com.foo.Base.foo()");
+        JavaMethodNode child = method("com.foo.Child.foo()");
+        child.setOverriddenSignature("com.foo.Base.foo()");
+        when(methodRepo.findByProjectId(projectId)).thenReturn(List.of(base, child));
+        when(methodRepo.findUnresolvedOverrideByProjectId(projectId)).thenReturn(List.of(child));
+
+        new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
+                mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
+                mock(JavaLibraryNodeRepository.class), inlineTx())
+                .resolveIntraProject(projectId);
+
+        assertSame(base, child.getOverriddenMethod());
+    }
+
+    @Test
     void resolveExternalResolvesSuperclassToLibraryBackedNode() {
         JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
         JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
@@ -171,6 +200,14 @@ class ReferenceResolverTest {
             return action.doInTransaction(null);
         }).when(tx).execute(org.mockito.ArgumentMatchers.<TransactionCallback<?>>any());
         return tx;
+    }
+
+    /** A method node with a stable id and a given canonical signature (no DB). */
+    private static JavaMethodNode method(String signature) {
+        JavaMethodNode node = new JavaMethodNode();
+        node.setSignature(signature);
+        ReflectionTestUtils.setField(node, "id", UUID.randomUUID());
+        return node;
     }
 
     /** A class node with a stable id (no DB) so target-id assertions can compare UUIDs. */
