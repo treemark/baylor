@@ -94,11 +94,11 @@ repositories:
 - Java-specific nodes carry a `Java` prefix (`JavaClassNode`, `JavaMethodNode`, `JavaParameterNode`, `JavaFieldNode`, `JavaImportNode`, `JavaLibraryNode`) so additional languages add parallel subclasses without a later rename. Edges stay language-neutral (untyped endpoints, must support cross-language relationships).
 - Annotation *usage* is an `AnnotatesEdge` (element → annotation type); resolved member values are stored as a JSONB document; `edge.target_id` was relaxed to nullable because annotation types are frequently external, with `annotation_fqn` as the authoritative reference. Lambdas, method references, and type-use annotations are deferred.
 - `JavaMethodNode.return_type_id` (FK → `JavaClassNode`, SET NULL) resolves the return type when it is an indexed class, alongside the always-present `return_type_fqn`.
+- External/JDK types (superclasses, return types, implemented interfaces, annotation types) are materialized as library-backed `JavaClassNode`s; JDK-only types hang off a synthetic `jdk:jdk` library node. External class `kind` is detected from bytecode (ASM) or reflection rather than hardcoded `ClassKind.CLASS`. See `dev-log/static-code-analysis/external-jdk-materialization.md`.
 
 ## Recommended next steps
 
-- Maven dependency enumeration + parser-path validation (still Gradle-only).
-- Materialize external annotation types and JDK-only superclasses as library-backed nodes; detect external class `kind` from bytecode (currently hardcoded `ClassKind.CLASS`).
+- Maven dependency enumeration + parser-path validation (still Gradle-only, deferred — no sample Maven project yet).
 - Later: MCP query server on `:agentic-tools:mcp` for agent access to the graph.
 
 ## Change log

@@ -47,6 +47,7 @@ public class ReferenceResolver {
     private final GradleClasspathResolver classpathResolver;
     private final JavaLibraryNodeService libraryService;
     private final JavaLibraryNodeRepository libraryRepository;
+    private final ClassKindDetector classKindDetector;
     private final TransactionTemplate transactionTemplate;
 
     public ReferenceResolver(JavaClassNodeRepository classRepository,
@@ -56,6 +57,7 @@ public class ReferenceResolver {
                              GradleClasspathResolver classpathResolver,
                              JavaLibraryNodeService libraryService,
                              JavaLibraryNodeRepository libraryRepository,
+                             ClassKindDetector classKindDetector,
                              TransactionTemplate transactionTemplate) {
         this.classRepository = classRepository;
         this.methodRepository = methodRepository;
@@ -64,6 +66,7 @@ public class ReferenceResolver {
         this.classpathResolver = classpathResolver;
         this.libraryService = libraryService;
         this.libraryRepository = libraryRepository;
+        this.classKindDetector = classKindDetector;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -93,8 +96,11 @@ public class ReferenceResolver {
         });
     }
 
-    /** Step 4: resolve remaining external refs (superclass/return type/interface) to library-backed
-     *  {@link JavaClassNode}s, using the project's resolved classpath JARs. */
+    /** Step 4: resolve remaining external refs (superclass/return type/interface) and materialize
+     *  external annotation types to library-backed {@link JavaClassNode}s. Dependency-JAR types come
+     *  from the project's resolved classpath; JDK-only types (e.g. {@code java.lang.Object}) come from
+     *  the synthetic {@code jdk:jdk} library. External annotation nodes are bound to their edge target
+     *  by the cross-project {@link #resolveAnnotations()} pass (same FQN), so no edge writes happen here. */
     public void resolveExternal(UUID projectId, List<GradleClasspathResolver.ClasspathEntry> classpath) {
         List<JavaClassNode> superclasses = classRepository.findUnresolvedSuperclassByProjectId(projectId);
         List<JavaMethodNode> returnTypes = methodRepository.findUnresolvedReturnTypeByProjectId(projectId);
@@ -103,8 +109,15 @@ public class ReferenceResolver {
         // Materialize each external type to a library-backed class node (own committed tx).
         Map<String, JavaClassNode> resolved = new HashMap<>();
         for (String fqn : collectFqns(superclasses, returnTypes, implementsRows)) {
-            classpathResolver.findLibrary(fqn, classpath)
-                    .ifPresent(entry -> resolved.put(fqn, materializeLibraryClass(fqn, entry)));
+            JavaClassNode target = materializeExternalType(fqn, classpath, null);
+            if (target != null) {
+                resolved.put(fqn, target);
+            }
+        }
+        // Materialize external annotation types (kind ANNOTATION) so resolveAnnotations() can bind
+        // their target_id by FQN in the cross-project pass.
+        for (String fqn : annotatesRepository.findUnresolvedAnnotationFqnsByProjectId(projectId)) {
+            materializeExternalType(fqn, classpath, ClassKind.ANNOTATION);
         }
 
         transactionTemplate.executeWithoutResult(status -> {
@@ -152,14 +165,50 @@ public class ReferenceResolver {
         return fqns;
     }
 
-    /** Find-or-create a library-backed {@link JavaClassNode} (synchronized; own committed tx; V8-guarded). */
-    private synchronized JavaClassNode materializeLibraryClass(String fqn, GradleClasspathResolver.ClasspathEntry entry) {
+    /** Materializes an external type (superclass/return type/interface/annotation) to a library-backed
+     *  {@link JavaClassNode}: dependency JAR first (kind from bytecode unless {@code kindHint} is set),
+     *  then the JDK runtime (synthetic {@code jdk:jdk} library). Returns null when it is neither in any
+     *  dependency JAR nor a JDK type (unresolvable — stays as a provenance string with a null FK). */
+    private JavaClassNode materializeExternalType(String fqn, List<GradleClasspathResolver.ClasspathEntry> classpath,
+                                                  ClassKind kindHint) {
+        Optional<GradleClasspathResolver.ClasspathEntry> entry = classpathResolver.findLibrary(fqn, classpath);
+        if (entry.isPresent()) {
+            ClassKind kind = kindHint != null
+                    ? kindHint
+                    : classKindDetector.fromJar(entry.get().jar(), fqn).orElse(ClassKind.CLASS);
+            return materializeLibraryClass(fqn, entry.get(), kind);
+        }
+        Optional<ClassKind> jdkKind = classKindDetector.fromJdk(fqn);
+        if (jdkKind.isPresent()) {
+            JavaLibraryNode jdk = libraryService.findOrCreateJdk();
+            return materializeLibraryClass(fqn, jdk, kindHint != null ? kindHint : jdkKind.get());
+        }
+        return null;
+    }
+
+    /** Find-or-create a library-backed {@link JavaClassNode} from a dependency coordinate. */
+    private synchronized JavaClassNode materializeLibraryClass(String fqn, GradleClasspathResolver.ClasspathEntry entry,
+                                                               ClassKind kind) {
         JavaLibraryNode library = libraryService.findOrCreate(
                 entry.groupId(), entry.artifactId(), entry.version(), entry.version());
+        return materializeLibraryClass(fqn, library, kind);
+    }
+
+    /** Find-or-create a library-backed {@link JavaClassNode} for {@code library} (synchronized; own
+     *  committed tx; V8-guarded). */
+    private synchronized JavaClassNode materializeLibraryClass(String fqn, JavaLibraryNode library, ClassKind kind) {
         UUID libraryId = library.getId();
         Optional<JavaClassNode> existing = classRepository.findByLibraryIdAndFqn(libraryId, fqn);
         if (existing.isPresent()) {
-            return existing.get();
+            JavaClassNode node = existing.get();
+            // Correct a stale placeholder kind (older runs materialized library-backed classes as
+            // ClassKind.CLASS regardless of the real kind). Only upgrade to an authoritative
+            // non-CLASS detection, so a transient detection failure never downgrades a good kind.
+            if (kind != ClassKind.CLASS && node.getKind() != kind) {
+                node.setKind(kind);
+                classRepository.save(node);
+            }
+            return node;
         }
         try {
             return transactionTemplate.execute(status -> {
@@ -167,7 +216,7 @@ public class ReferenceResolver {
                 node.setLibrary(libraryRepository.getReferenceById(libraryId));
                 node.setFqn(fqn);
                 node.setSimpleName(simpleName(fqn));
-                node.setKind(ClassKind.CLASS);
+                node.setKind(kind);
                 return classRepository.save(node);
             });
         } catch (DataIntegrityViolationException e) {

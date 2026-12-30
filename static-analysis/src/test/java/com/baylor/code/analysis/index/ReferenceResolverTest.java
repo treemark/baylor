@@ -72,7 +72,7 @@ class ReferenceResolverTest {
 
         new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
                 mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
-                mock(JavaLibraryNodeRepository.class), inlineTx())
+                mock(JavaLibraryNodeRepository.class), mock(ClassKindDetector.class), inlineTx())
                 .resolveIntraProject(projectId);
 
         assertSame(base, foo.getSuperclass());
@@ -101,7 +101,7 @@ class ReferenceResolverTest {
 
         new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
                 mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
-                mock(JavaLibraryNodeRepository.class), inlineTx())
+                mock(JavaLibraryNodeRepository.class), mock(ClassKindDetector.class), inlineTx())
                 .resolveCrossProject(indexSourceId);
 
         assertSame(base, foo.getSuperclass());
@@ -130,7 +130,7 @@ class ReferenceResolverTest {
 
         new ReferenceResolver(classRepo, methodRepo, implementsRepo, annotatesRepo,
                 mock(GradleClasspathResolver.class), mock(JavaLibraryNodeService.class),
-                mock(JavaLibraryNodeRepository.class), inlineTx())
+                mock(JavaLibraryNodeRepository.class), mock(ClassKindDetector.class), inlineTx())
                 .resolveIntraProject(projectId);
 
         assertSame(base, child.getOverriddenMethod());
@@ -145,6 +145,7 @@ class ReferenceResolverTest {
         GradleClasspathResolver classpathResolver = mock(GradleClasspathResolver.class);
         JavaLibraryNodeService libraryService = mock(JavaLibraryNodeService.class);
         JavaLibraryNodeRepository libraryRepo = mock(JavaLibraryNodeRepository.class);
+        ClassKindDetector classKindDetector = mock(ClassKindDetector.class);
         UUID projectId = UUID.randomUUID();
 
         JavaClassNode source = classNode("com.foo.Bar");
@@ -152,6 +153,8 @@ class ReferenceResolverTest {
         when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of(source));
         when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
         when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+        when(annotatesRepo.findUnresolvedAnnotationFqnsByProjectId(projectId)).thenReturn(List.of());
+        when(classKindDetector.fromJar(any(Path.class), any(String.class))).thenReturn(Optional.empty());
 
         List<GradleClasspathResolver.ClasspathEntry> classpath = List.of();
         GradleClasspathResolver.ClasspathEntry entry =
@@ -177,13 +180,154 @@ class ReferenceResolverTest {
         });
 
         ReferenceResolver resolver = new ReferenceResolver(classRepo, methodRepo, implementsRepo,
-                annotatesRepo, classpathResolver, libraryService, libraryRepo, inlineTx());
+                annotatesRepo, classpathResolver, libraryService, libraryRepo, classKindDetector, inlineTx());
 
         resolver.resolveExternal(projectId, classpath);
 
         assertNotNull(source.getSuperclass());
         assertEquals("com.ext.Base", source.getSuperclass().getFqn());
         assertSame(library, source.getSuperclass().getLibrary());
+    }
+
+    @Test
+    void resolveExternalMaterializesJdkSuperclassUnderSyntheticLibrary() {
+        JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
+        JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
+        ImplementsEdgeRepository implementsRepo = mock(ImplementsEdgeRepository.class);
+        AnnotatesEdgeRepository annotatesRepo = mock(AnnotatesEdgeRepository.class);
+        GradleClasspathResolver classpathResolver = mock(GradleClasspathResolver.class);
+        JavaLibraryNodeService libraryService = mock(JavaLibraryNodeService.class);
+        JavaLibraryNodeRepository libraryRepo = mock(JavaLibraryNodeRepository.class);
+        UUID projectId = UUID.randomUUID();
+
+        JavaClassNode source = classNode("com.foo.Bar");
+        source.setSuperclassFqn("java.lang.Object");
+        when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of(source));
+        when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
+        when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+        when(annotatesRepo.findUnresolvedAnnotationFqnsByProjectId(projectId)).thenReturn(List.of());
+
+        List<GradleClasspathResolver.ClasspathEntry> classpath = List.of();
+        when(classpathResolver.findLibrary("java.lang.Object", classpath)).thenReturn(Optional.empty());
+
+        JavaLibraryNode jdk = new JavaLibraryNode();
+        ReflectionTestUtils.setField(jdk, "id", UUID.randomUUID());
+        when(libraryService.findOrCreateJdk()).thenReturn(jdk);
+        when(libraryRepo.getReferenceById(jdk.getId())).thenReturn(jdk);
+        when(classRepo.findByLibraryIdAndFqn(jdk.getId(), "java.lang.Object")).thenReturn(Optional.empty());
+
+        AtomicReference<JavaClassNode> saved = new AtomicReference<>();
+        when(classRepo.save(any(JavaClassNode.class))).thenAnswer(inv -> {
+            JavaClassNode node = inv.getArgument(0);
+            ReflectionTestUtils.setField(node, "id", UUID.randomUUID());
+            saved.set(node);
+            return node;
+        });
+        when(classRepo.getReferenceById(any(UUID.class))).thenAnswer(inv -> {
+            UUID id = inv.getArgument(0);
+            return id.equals(source.getId()) ? source : saved.get();
+        });
+
+        // Real ClassKindDetector: loads java.lang.Object reflectively (kind CLASS).
+        ReferenceResolver resolver = new ReferenceResolver(classRepo, methodRepo, implementsRepo,
+                annotatesRepo, classpathResolver, libraryService, libraryRepo,
+                new ClassKindDetector(), inlineTx());
+
+        resolver.resolveExternal(projectId, classpath);
+
+        assertNotNull(source.getSuperclass());
+        assertEquals("java.lang.Object", source.getSuperclass().getFqn());
+        assertSame(jdk, source.getSuperclass().getLibrary());
+        assertEquals(ClassKind.CLASS, saved.get().getKind());
+    }
+
+    @Test
+    void resolveExternalMaterializesExternalAnnotationType() {
+        JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
+        JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
+        ImplementsEdgeRepository implementsRepo = mock(ImplementsEdgeRepository.class);
+        AnnotatesEdgeRepository annotatesRepo = mock(AnnotatesEdgeRepository.class);
+        GradleClasspathResolver classpathResolver = mock(GradleClasspathResolver.class);
+        JavaLibraryNodeService libraryService = mock(JavaLibraryNodeService.class);
+        JavaLibraryNodeRepository libraryRepo = mock(JavaLibraryNodeRepository.class);
+        UUID projectId = UUID.randomUUID();
+
+        when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of());
+        when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
+        when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+        when(annotatesRepo.findUnresolvedAnnotationFqnsByProjectId(projectId))
+                .thenReturn(List.of("com.ext.Anno"));
+
+        List<GradleClasspathResolver.ClasspathEntry> classpath = List.of();
+        GradleClasspathResolver.ClasspathEntry entry =
+                new GradleClasspathResolver.ClasspathEntry(Path.of("/tmp/ext.jar"), "g", "a", "1.0");
+        when(classpathResolver.findLibrary("com.ext.Anno", classpath)).thenReturn(Optional.of(entry));
+
+        JavaLibraryNode library = new JavaLibraryNode();
+        ReflectionTestUtils.setField(library, "id", UUID.randomUUID());
+        when(libraryService.findOrCreate("g", "a", "1.0", "1.0")).thenReturn(library);
+        when(libraryRepo.getReferenceById(library.getId())).thenReturn(library);
+        when(classRepo.findByLibraryIdAndFqn(library.getId(), "com.ext.Anno")).thenReturn(Optional.empty());
+
+        AtomicReference<JavaClassNode> saved = new AtomicReference<>();
+        when(classRepo.save(any(JavaClassNode.class))).thenAnswer(inv -> {
+            JavaClassNode node = inv.getArgument(0);
+            ReflectionTestUtils.setField(node, "id", UUID.randomUUID());
+            saved.set(node);
+            return node;
+        });
+
+        ReferenceResolver resolver = new ReferenceResolver(classRepo, methodRepo, implementsRepo,
+                annotatesRepo, classpathResolver, libraryService, libraryRepo,
+                mock(ClassKindDetector.class), inlineTx());
+
+        resolver.resolveExternal(projectId, classpath);
+
+        assertNotNull(saved.get());
+        assertEquals("com.ext.Anno", saved.get().getFqn());
+        assertEquals(ClassKind.ANNOTATION, saved.get().getKind());
+        assertSame(library, saved.get().getLibrary());
+    }
+
+    @Test
+    void resolveExternalUpgradesStaleLibraryBackedKind() {
+        JavaClassNodeRepository classRepo = mock(JavaClassNodeRepository.class);
+        JavaMethodNodeRepository methodRepo = mock(JavaMethodNodeRepository.class);
+        ImplementsEdgeRepository implementsRepo = mock(ImplementsEdgeRepository.class);
+        AnnotatesEdgeRepository annotatesRepo = mock(AnnotatesEdgeRepository.class);
+        GradleClasspathResolver classpathResolver = mock(GradleClasspathResolver.class);
+        JavaLibraryNodeService libraryService = mock(JavaLibraryNodeService.class);
+        JavaLibraryNodeRepository libraryRepo = mock(JavaLibraryNodeRepository.class);
+        UUID projectId = UUID.randomUUID();
+
+        when(classRepo.findUnresolvedSuperclassByProjectId(projectId)).thenReturn(List.of());
+        when(methodRepo.findUnresolvedReturnTypeByProjectId(projectId)).thenReturn(List.of());
+        when(implementsRepo.findUnresolvedByProjectId(projectId)).thenReturn(List.of());
+        when(annotatesRepo.findUnresolvedAnnotationFqnsByProjectId(projectId))
+                .thenReturn(List.of("com.ext.Anno"));
+
+        List<GradleClasspathResolver.ClasspathEntry> classpath = List.of();
+        GradleClasspathResolver.ClasspathEntry entry =
+                new GradleClasspathResolver.ClasspathEntry(Path.of("/tmp/ext.jar"), "g", "a", "1.0");
+        when(classpathResolver.findLibrary("com.ext.Anno", classpath)).thenReturn(Optional.of(entry));
+
+        JavaLibraryNode library = new JavaLibraryNode();
+        ReflectionTestUtils.setField(library, "id", UUID.randomUUID());
+        when(libraryService.findOrCreate("g", "a", "1.0", "1.0")).thenReturn(library);
+
+        // Stale placeholder from an older run: an annotation type recorded as a plain class.
+        JavaClassNode existing = classNode("com.ext.Anno");
+        existing.setKind(ClassKind.CLASS);
+        when(classRepo.findByLibraryIdAndFqn(library.getId(), "com.ext.Anno"))
+                .thenReturn(Optional.of(existing));
+
+        ReferenceResolver resolver = new ReferenceResolver(classRepo, methodRepo, implementsRepo,
+                annotatesRepo, classpathResolver, libraryService, libraryRepo,
+                mock(ClassKindDetector.class), inlineTx());
+
+        resolver.resolveExternal(projectId, classpath);
+
+        assertEquals(ClassKind.ANNOTATION, existing.getKind());
     }
 
     /** A TransactionTemplate that runs its consumer/callback inline (no real transaction). */

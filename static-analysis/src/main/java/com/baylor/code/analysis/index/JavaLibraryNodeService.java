@@ -22,6 +22,11 @@ import java.util.Optional;
 @Component
 public class JavaLibraryNodeService {
 
+    /** Reserved coordinate for the synthetic JDK library backing JDK-only types (which have no Maven
+     *  artifact). {@code jdk:jdk} cannot collide with a real dependency coordinate. */
+    public static final String JDK_GROUP_ID = "jdk";
+    public static final String JDK_ARTIFACT_ID = "jdk";
+
     private final JavaLibraryNodeRepository repository;
     private final TransactionTemplate transactionTemplate;
 
@@ -63,5 +68,12 @@ public class JavaLibraryNodeService {
             return repository.findByGroupIdAndArtifactIdAndResolvedVersion(groupId, artifactId, effective)
                     .orElseThrow(() -> e);
         }
+    }
+
+    /** Finds or creates the synthetic JDK library ({@code jdk:jdk:<spec-version>}), backing JDK-only
+     *  types that have no dependency artifact. */
+    public synchronized JavaLibraryNode findOrCreateJdk() {
+        String version = System.getProperty("java.specification.version");
+        return findOrCreate(JDK_GROUP_ID, JDK_ARTIFACT_ID, version, version);
     }
 }

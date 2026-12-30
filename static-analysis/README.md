@@ -8,6 +8,7 @@ into a PostgreSQL graph of polymorphic nodes and typed edges.
 - Spring Boot 4.2 + Hibernate (Spring Data JPA) on Java 21, PostgreSQL 16.
 - JavaParser (`javaparser-core` + `javaparser-symbol-solver-core`) for AST parsing.
 - SnakeYAML for repository discovery config (`repositories.yaml`).
+- ASM (`org.ow2.asm`) for external-class `kind` detection from bytecode.
 
 This module is a deliberate exception to the repo-wide Java conventions: it is a
 standalone Spring Boot data/indexing tool that does **not** build on `:core` and does
