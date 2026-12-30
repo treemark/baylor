@@ -45,7 +45,7 @@ No false positives observed.
 ## Recommended next steps
 
 - Symbol-solver cross-check of the remaining source-derived FQNs (superclass/return/interface/
-  field/param) — still import-guessed, compiler-resolved should win (see `symbol-solver-resolution.md`).
+  field/param) — DONE 2026-12-30 (see `symbol-solver-resolution.md`).
 - Maven dependency enumeration + parser-path validation (still Gradle-only).
 - Materialize external annotation types and JDK-only superclasses as library-backed nodes; detect
   external class `kind` from bytecode (currently hardcoded `ClassKind.CLASS`).

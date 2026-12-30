@@ -50,10 +50,25 @@ rejected (`invalid input syntax for type json`). Fixed with a proper JSON string
 20332 lines / 0 file errors; AST 271 parsed / 0 failed / 0 project failures; cross-project resolved
 calls rose 36 → 96.
 
+Cross-check follow-up (2026-12-30): closed the headline next step — source-derived type FQNs are now
+compiler-resolved. `JavaStructureParser` gained two solver-first helpers, `resolveTypeFqn(Type, …)` and
+`resolveAnnotationFqn(…)`, which resolve a type/annotation via the symbol solver and return the erased
+canonical FQN (`erasedFqn`), falling back to the import-guess only when the solver throws. Every
+import-guessed emission point now routes through them: `superclass_fqn`, implemented/extended
+`ImplementsEdge.target_ref`, method/annotation-member `return_type_fqn`, field `type_fqn` (incl. record
+components), parameter `type_fqn`, and `AnnotatesEdge.annotation_fqn`. Erasing generics
+(`List<String>` → `java.util.List`) makes the strings match class-file lookup (`findLibrary`) and
+in-source `JavaClassNode.fqn`, so deferred superclass/return/interface FKs resolve more often (guessing
+was wrong for wildcard/static imports and nested types). No schema change — values rewrite on the next run.
+
+Validated: `:static-analysis:test` green (47 tests; 5 new `JavaStructureParserTypeFqnTest`). Full
+`--full-reindex` (Postgres 16): 273 files / 20,695 lines / 0 file errors; AST 273 parsed / 0 failed. DB
+confirms erasure (0 generic `superclass_fqn`/`return_type_fqn`/`type_fqn`), 888/888 annotation FQNs now
+qualified, override resolution unchanged at 88; the lone generic `type_fqn` (`WeakReference<T>[]` on an
+inner-class iterator) is the designed fallback for an unresolvable type variable.
+
 ## Recommended next steps
 
-- Cross-check source-derived type FQNs (superclass/return/interface/field/param) against the symbol
-  solver's resolution; currently those FQNs are still import-guessed (compiler-resolved FQN should win).
 - Maven dependency enumeration + parser-path validation (still Gradle-only).
 - Materialize external annotation types and JDK-only superclasses as library-backed nodes (still left
   null); detect external class `kind` from bytecode (currently hardcoded `ClassKind.CLASS`).
@@ -87,3 +102,5 @@ calls rose 36 → 96.
 | `static-analysis/build.gradle` | 2026-12-30 12:34 | JavaParser 3.25.10 → 3.29.0 (Java 21→27 support) |
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/TypeSolverFactory.java` | 2026-12-30 12:34 | `LanguageLevel.POPULAR` → `CURRENT` |
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaStructureParser.java` | 2026-12-30 12:34 | JSON string escaper + text-block/NaN handling in `exprToJson` |
+| `static-analysis/src/main/java/com/baylor/code/analysis/index/JavaStructureParser.java` | 2026-12-30 13:02 | Solver-first type/annotation FQN resolution (`resolveTypeFqn`/`resolveAnnotationFqn`); erased canonical FQNs for superclass/return/interface/field/param/annotation |
+| `static-analysis/src/test/java/com/baylor/code/analysis/index/JavaStructureParserTypeFqnTest.java` | 2026-12-30 13:02 | New: solver cross-check + erasure + fallback tests (5) |

@@ -31,6 +31,7 @@ import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.resolution.declarations.ResolvedFieldDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
@@ -254,7 +255,7 @@ public class JavaStructureParser {
     }
 
     /** Resolves a (possibly generic/array) type name to a best-effort FQN string, import-first. */
-    private String resolveType(String type, String packageName, Map<String, String> imports) {
+    private static String resolveType(String type, String packageName, Map<String, String> imports) {
         String trimmed = type == null ? "" : type.strip();
         if (trimmed.isEmpty()) {
             return null;
@@ -281,6 +282,20 @@ public class JavaStructureParser {
             resolved = packageName.isEmpty() ? base : packageName + "." + base;
         }
         return resolved + brackets + suffix;
+    }
+
+    /** Solver-first type resolution: the erased canonical FQN of a type reference (compiler-resolved
+     *  via the symbol solver), falling back to the import-guessed {@link #resolveType} string when the
+     *  solver cannot resolve it. Compiler-resolved FQNs win because import-guessing is wrong for
+     *  wildcard/static imports, nested types, and generics erasure — a wrong string would leave the
+     *  deferred FK/edge target unresolved in the later resolution steps. */
+    static String resolveTypeFqn(Type type, String packageName, Map<String, String> imports) {
+        String fallback = resolveType(type.asString(), packageName, imports);
+        try {
+            return erasedFqn(type.resolve());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     private static String joinModifiers(NodeList<Modifier> mods) {
@@ -313,14 +328,14 @@ public class JavaStructureParser {
         if (type instanceof ClassOrInterfaceDeclaration c) {
             cls.node.setKind(c.isInterface() ? ClassKind.INTERFACE : ClassKind.CLASS);
             if (!c.isInterface() && !c.getExtendedTypes().isEmpty()) {
-                cls.node.setSuperclassFqn(resolveType(c.getExtendedTypes().get(0).asString(), packageName, imports));
+                cls.node.setSuperclassFqn(resolveTypeFqn(c.getExtendedTypes().get(0), packageName, imports));
             }
             for (var t : c.getImplementedTypes()) {
-                cls.implementsFqns.add(resolveType(t.asString(), packageName, imports));
+                cls.implementsFqns.add(resolveTypeFqn(t, packageName, imports));
             }
             if (c.isInterface()) {
                 for (var t : c.getExtendedTypes()) {
-                    cls.implementsFqns.add(resolveType(t.asString(), packageName, imports));
+                    cls.implementsFqns.add(resolveTypeFqn(t, packageName, imports));
                 }
             }
             for (MethodDeclaration m : c.getMethods()) {
@@ -357,12 +372,12 @@ public class JavaStructureParser {
             for (Parameter param : r.getParameters()) {
                 FieldEmission f = new FieldEmission();
                 f.node.setName(param.getNameAsString());
-                f.node.setTypeFqn(resolveType(param.getType().asString(), packageName, imports));
+                f.node.setTypeFqn(resolveTypeFqn(param.getType(), packageName, imports));
                 f.node.setLine(param.getBegin().map(p -> p.line).orElse(0));
                 cls.fields.add(f);
             }
             for (var t : r.getImplementedTypes()) {
-                cls.implementsFqns.add(resolveType(t.asString(), packageName, imports));
+                cls.implementsFqns.add(resolveTypeFqn(t, packageName, imports));
             }
             for (MethodDeclaration m : r.getMethods()) {
                 emitMethod(m, packageName, imports, cls);
@@ -392,7 +407,7 @@ public class JavaStructureParser {
         MethodEmission m = new MethodEmission();
         m.node.setName(method.getNameAsString());
         String returnType = method.getType().asString();
-        m.node.setReturnTypeFqn("void".equals(returnType) ? null : resolveType(returnType, packageName, imports));
+        m.node.setReturnTypeFqn("void".equals(returnType) ? null : resolveTypeFqn(method.getType(), packageName, imports));
         m.node.setModifiers(joinModifiers(method.getModifiers()));
         m.node.setLineStart(method.getBegin().map(p -> p.line).orElse(0));
         m.node.setLineEnd(method.getEnd().map(p -> p.line).orElse(0));
@@ -428,7 +443,7 @@ public class JavaStructureParser {
                                       Map<String, String> imports, ClassEmission cls) {
         MethodEmission m = new MethodEmission();
         m.node.setName(member.getNameAsString());
-        m.node.setReturnTypeFqn(resolveType(member.getType().asString(), packageName, imports));
+        m.node.setReturnTypeFqn(resolveTypeFqn(member.getType(), packageName, imports));
         m.node.setLineStart(member.getBegin().map(p -> p.line).orElse(0));
         m.node.setLineEnd(member.getEnd().map(p -> p.line).orElse(0));
         m.node.setConstructor(false);
@@ -437,7 +452,7 @@ public class JavaStructureParser {
     }
 
     private void emitField(FieldDeclaration field, String packageName, Map<String, String> imports, ClassEmission cls) {
-        String typeFqn = resolveType(field.getElementType().asString(), packageName, imports);
+        String typeFqn = resolveTypeFqn(field.getElementType(), packageName, imports);
         String mods = joinModifiers(field.getModifiers());
         int line = field.getBegin().map(p -> p.line).orElse(0);
         boolean isStatic = field.isStatic();
@@ -461,7 +476,7 @@ public class JavaStructureParser {
         for (Parameter param : params) {
             ParameterEmission p = new ParameterEmission();
             p.node.setName(param.getNameAsString());
-            p.node.setTypeFqn(resolveType(param.getType().asString(), packageName, imports));
+            p.node.setTypeFqn(resolveTypeFqn(param.getType(), packageName, imports));
             p.node.setPosition(position++);
             p.node.setVarargs(param.isVarArgs());
             p.node.setModifiers(joinModifiers(param.getModifiers()));
@@ -620,10 +635,20 @@ public class JavaStructureParser {
         return type.describe();
     }
 
+    /** Solver-first annotation resolution: the annotation type's qualified name (compiler-resolved),
+     *  falling back to the import-guessed string when the symbol solver cannot resolve it. */
+    static String resolveAnnotationFqn(AnnotationExpr annotation, String packageName, Map<String, String> imports) {
+        try {
+            return annotation.resolve().getQualifiedName();
+        } catch (RuntimeException e) {
+            return resolveType(annotation.getNameAsString(), packageName, imports);
+        }
+    }
+
     private void collectAnnotations(List<AnnotationExpr> annotations, String packageName,
                                     Map<String, String> imports, List<AnnotationUsage> out) {
         for (AnnotationExpr annotation : annotations) {
-            String fqn = resolveType(annotation.getNameAsString(), packageName, imports);
+            String fqn = resolveAnnotationFqn(annotation, packageName, imports);
             out.add(new AnnotationUsage(fqn, memberValuesJson(annotation)));
         }
     }
