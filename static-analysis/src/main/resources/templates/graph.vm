@@ -1,0 +1,18 @@
+## Velocity template for generating a Graphviz DOT file from a generic Graph.
+## Variables: $graph (Graph), $nodes (Collection<GraphNode>), $edges (List<GraphEdge>)
+// Graph: $graph.title
+digraph {
+	rankdir=LR
+	splines=ortho
+	node [fontname="Helvetica" fontsize=10]
+	edge [fontname="Helvetica" fontsize=9]
+	bgcolor="#fafafa"
+	pad=0.3
+	fontname="Helvetica" fontsize=14 label=<<B>$graph.title</B><BR/><FONT POINT-SIZE="11">$graph.nodeCount nodes, $graph.edgeCount edges</FONT>> labelloc=t
+#foreach($node in $nodes)
+	$node.safeId [label="$node.safeLabel" fillcolor="$node.style.fillColor" color="$node.style.borderColor" penwidth=$node.style.penWidth shape=$node.style.shape style="filled,rounded"]
+#end
+#foreach($edge in $edges)
+	$edge.safeFromId -> $edge.safeToId [color="$edge.style.color" style=$edge.style.lineStyle arrowsize=$edge.style.arrowSize penwidth=$edge.style.penWidth#if($edge.label) label="$edge.safeLabel"#end]
+#end
+}

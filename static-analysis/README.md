@@ -9,6 +9,7 @@ into a PostgreSQL graph of polymorphic nodes and typed edges.
 - JavaParser (`javaparser-core` + `javaparser-symbol-solver-core`) for AST parsing.
 - SnakeYAML for repository discovery config (`repositories.yaml`).
 - ASM (`org.ow2.asm`) for external-class `kind` detection from bytecode.
+- Apache Velocity (`velocity-engine-core`) + Graphviz `dot` for DOT graph rendering (`visualization/`).
 
 This module is a deliberate exception to the repo-wide Java conventions: it is a
 standalone Spring Boot data/indexing tool that does **not** build on `:core` and does
@@ -22,6 +23,7 @@ standalone Spring Boot data/indexing tool that does **not** build on `:core` and
 | `docker-compose.yml` | Local PostgreSQL 16 with named volume + healthcheck |
 | `src/main/resources/repositories.yaml` | Discovery config (classpath-bundled so the jar runs standalone) |
 | `src/main/resources/application.yml` | Datasource + JPA (`ddl-auto=validate`) |
+| `src/main/java/com/baylor/code/analysis/visualization/` | Generic Graphviz/DOT rendering (Velocity template + Graphviz `dot`) |
 
 ## Run locally
 
