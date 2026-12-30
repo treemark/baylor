@@ -31,6 +31,10 @@ public interface JavaMethodNodeRepository extends JpaRepository<JavaMethodNode, 
     @Query("select m from JavaMethodNode m where m.classNode.file.project.id = :projectId")
     List<JavaMethodNode> findByProjectId(@Param("projectId") UUID projectId);
 
+    /** Methods under a class, keyed by class id + name (library-method dedupe, step 4). */
+    @Query("select m from JavaMethodNode m where m.classNode.id = :classId and m.name = :name")
+    List<JavaMethodNode> findByClassIdAndName(@Param("classId") UUID classId, @Param("name") String name);
+
     @Query("select m from JavaMethodNode m where m.classNode.file.project.id = :projectId "
             + "and m.overriddenMethod is null and m.overriddenSignature is not null")
     List<JavaMethodNode> findUnresolvedOverrideByProjectId(@Param("projectId") UUID projectId);

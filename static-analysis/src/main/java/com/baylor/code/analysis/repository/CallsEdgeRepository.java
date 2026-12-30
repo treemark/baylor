@@ -18,6 +18,12 @@ public interface CallsEdgeRepository extends JpaRepository<CallsEdge, UUID> {
     @Query("select e from CallsEdge e where e.targetId is null and e.targetRef is not null")
     List<CallsEdge> findUnresolved();
 
+    /** Unresolved call edges whose source method belongs to the given project (library-method
+     *  materialization, step 4). */
+    @Query("select e from CallsEdge e where e.targetId is null and e.targetRef is not null and e.sourceId in "
+            + "(select m.id from JavaMethodNode m where m.classNode.file.project.id = :projectId)")
+    List<CallsEdge> findUnresolvedByProjectId(@Param("projectId") UUID projectId);
+
     /** All call edges whose source method belongs to the given project (for call-graph rendering). */
     @Query("select e from CallsEdge e where e.sourceId in "
             + "(select m.id from JavaMethodNode m where m.classNode.file.project.id = :projectId)")

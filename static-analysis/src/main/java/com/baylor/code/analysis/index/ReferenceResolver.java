@@ -1,12 +1,14 @@
 package com.baylor.code.analysis.index;
 
 import com.baylor.code.analysis.model.edge.AnnotatesEdge;
+import com.baylor.code.analysis.model.edge.CallsEdge;
 import com.baylor.code.analysis.model.edge.ImplementsEdge;
 import com.baylor.code.analysis.model.node.ClassKind;
 import com.baylor.code.analysis.model.node.JavaClassNode;
 import com.baylor.code.analysis.model.node.JavaLibraryNode;
 import com.baylor.code.analysis.model.node.JavaMethodNode;
 import com.baylor.code.analysis.repository.AnnotatesEdgeRepository;
+import com.baylor.code.analysis.repository.CallsEdgeRepository;
 import com.baylor.code.analysis.repository.ImplementsEdgeRepository;
 import com.baylor.code.analysis.repository.JavaClassNodeRepository;
 import com.baylor.code.analysis.repository.JavaLibraryNodeRepository;
@@ -15,7 +17,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,29 +48,38 @@ public class ReferenceResolver {
     private final JavaMethodNodeRepository methodRepository;
     private final ImplementsEdgeRepository implementsRepository;
     private final AnnotatesEdgeRepository annotatesRepository;
+    private final CallsEdgeRepository callsRepository;
     private final GradleClasspathResolver classpathResolver;
     private final JavaLibraryNodeService libraryService;
     private final JavaLibraryNodeRepository libraryRepository;
     private final ClassKindDetector classKindDetector;
+    private final MethodSignatureReader methodSignatureReader;
+    private final LibraryMethodNodeService libraryMethodNodeService;
     private final TransactionTemplate transactionTemplate;
 
     public ReferenceResolver(JavaClassNodeRepository classRepository,
                              JavaMethodNodeRepository methodRepository,
                              ImplementsEdgeRepository implementsRepository,
                              AnnotatesEdgeRepository annotatesRepository,
+                             CallsEdgeRepository callsRepository,
                              GradleClasspathResolver classpathResolver,
                              JavaLibraryNodeService libraryService,
                              JavaLibraryNodeRepository libraryRepository,
                              ClassKindDetector classKindDetector,
+                             MethodSignatureReader methodSignatureReader,
+                             LibraryMethodNodeService libraryMethodNodeService,
                              TransactionTemplate transactionTemplate) {
         this.classRepository = classRepository;
         this.methodRepository = methodRepository;
         this.implementsRepository = implementsRepository;
         this.annotatesRepository = annotatesRepository;
+        this.callsRepository = callsRepository;
         this.classpathResolver = classpathResolver;
         this.libraryService = libraryService;
         this.libraryRepository = libraryRepository;
         this.classKindDetector = classKindDetector;
+        this.methodSignatureReader = methodSignatureReader;
+        this.libraryMethodNodeService = libraryMethodNodeService;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -119,6 +132,10 @@ public class ReferenceResolver {
         for (String fqn : annotatesRepository.findUnresolvedAnnotationFqnsByProjectId(projectId)) {
             materializeExternalType(fqn, classpath, ClassKind.ANNOTATION);
         }
+        // Materialize library/JDK method nodes for this project's unresolved call targets, so
+        // calls into dependencies resolve to real method nodes instead of signature placeholders.
+        List<CallsEdge> unresolvedCalls = callsRepository.findUnresolvedByProjectId(projectId);
+        Map<String, JavaMethodNode> libraryMethods = materializeLibraryMethods(unresolvedCalls, classpath);
 
         transactionTemplate.executeWithoutResult(status -> {
             for (JavaClassNode c : superclasses) {
@@ -141,7 +158,60 @@ public class ReferenceResolver {
                     implementsRepository.getReferenceById(asUuid(row[0])).setTargetId(target.getId());
                 }
             }
+            for (CallsEdge edge : unresolvedCalls) {
+                JavaMethodNode target = libraryMethods.get(edge.getTargetRef());
+                if (target != null) {
+                    callsRepository.getReferenceById(edge.getId()).setTargetId(target.getId());
+                }
+            }
         });
+    }
+
+    /** Materializes library/JDK method nodes for unresolved call targets, returning a ref → node
+     *  map keyed by {@code declaringTypeFqn.name}. Sibling-source types (no JAR, not JDK) and junk
+     *  refs (lambdas, scope-qualified names) are skipped and left for the later resolution passes. */
+    private Map<String, JavaMethodNode> materializeLibraryMethods(
+            List<CallsEdge> edges, List<GradleClasspathResolver.ClasspathEntry> classpath) {
+        Map<String, List<String>> methodsByDeclaring = new LinkedHashMap<>();
+        for (CallsEdge edge : edges) {
+            String ref = edge.getTargetRef();
+            if (ref == null) {
+                continue;
+            }
+            int dot = ref.lastIndexOf('.');
+            if (dot <= 0 || dot >= ref.length() - 1) {
+                continue; // junk ref (short name / scope-qualified) — follow-up cleanup
+            }
+            String declaringFqn = ref.substring(0, dot);
+            if (declaringFqn.indexOf('.') <= 0) {
+                continue; // no package — not a real FQN
+            }
+            methodsByDeclaring.computeIfAbsent(declaringFqn, k -> new ArrayList<>())
+                    .add(ref.substring(dot + 1));
+        }
+
+        Map<String, JavaMethodNode> byRef = new HashMap<>();
+        for (Map.Entry<String, List<String>> entry : methodsByDeclaring.entrySet()) {
+            String fqn = entry.getKey();
+            JavaClassNode cls = materializeExternalType(fqn, classpath, null);
+            if (cls == null) {
+                continue; // sibling-source type (resolved later) or unresolvable
+            }
+            Optional<GradleClasspathResolver.ClasspathEntry> jarEntry =
+                    classpathResolver.findLibrary(fqn, classpath);
+            for (String methodName : entry.getValue()) {
+                Optional<MethodSignatureReader.LibraryMethod> info = jarEntry.isPresent()
+                        ? methodSignatureReader.fromJar(jarEntry.get().jar(), fqn, methodName)
+                        : methodSignatureReader.fromJdk(fqn, methodName);
+                if (info.isEmpty()) {
+                    continue;
+                }
+                JavaMethodNode node = libraryMethodNodeService.findOrCreate(
+                        cls.getId(), methodName, info.get().signature(), info.get().returnTypeFqn());
+                byRef.put(fqn + "." + methodName, node);
+            }
+        }
+        return byRef;
     }
 
     private static Set<String> collectFqns(List<JavaClassNode> superclasses, List<JavaMethodNode> returnTypes,
