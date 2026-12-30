@@ -24,6 +24,30 @@ standalone Spring Boot data/indexing tool that does **not** build on `:core-dagg
 | `src/main/resources/repositories.yaml` | Discovery config (classpath-bundled so the jar runs standalone) |
 | `src/main/resources/application.yml` | Datasource + JPA (`ddl-auto=validate`) |
 | `src/main/java/com/baylor/code/analysis/visualization/` | Generic Graphviz/DOT rendering (Velocity template + Graphviz `dot`) |
+| `src/main/java/com/baylor/code/analysis/render/` | Entity-aware call-graph adapter + render service (`JavaMethodNode` + `CallsEdge` → `Graph`) |
+| `src/main/java/com/baylor/code/analysis/cli/` | Picocli `index` / `render-call-graph` subcommands (hand-wired, no starter) |
+
+## CLI
+
+The app is a Picocli command line (hand-wired; no `picocli-spring-boot-starter`). Subcommands:
+
+| Command | Effect |
+|---------|--------|
+| `index [--full-reindex \| --update-branch-tip] [--repositories-config=<path>]` | Run the index pipeline |
+| `render-call-graph (--project-id=<uuid> \| --index-source-id=<uuid> \| --repository=<name> [--branch=<branch>]) [--format=dot\|svg\|png] [--output-dir=<dir>]` | Render a method call graph scoped by project, snapshot, or repository |
+
+Run directly during development:
+
+```bash
+java -jar static-analysis/build/libs/static-analysis.jar index --full-reindex
+./gradlew :static-analysis:bootRun --args="render-call-graph --repository=baylor --branch=main --format=png"
+```
+
+Scopes: `--project-id` (one module), `--index-source-id` (a whole snapshot; sibling-project calls
+included), or `--repository [--branch]` (latest snapshot for that repo/branch).
+
+The unified CLI's `run` subcommand spawns this jar in a child JVM (see
+`dev-log/static-code-analysis/agentic-tools-cli-integration.md`).
 
 ## Run locally
 

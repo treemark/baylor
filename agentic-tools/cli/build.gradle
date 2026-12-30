@@ -11,12 +11,21 @@ dependencies {
     // Bundled MCP servers (each ships a META-INF/services McpServerLauncher provider).
     runtimeOnly project(':agentic-tools:ssh')
     runtimeOnly project(':agentic-tools:postgres')
+
 }
 
 // Bundle skills as classpath resources under skills/<name>/ (canonical source is ../skills).
 processResources {
     from('../skills') {
         into 'skills'
+    }
+    // Embed the static-analysis bootJar as an opaque nested resource (NOT a classpath
+    // dependency) so the `run` subcommand can materialize it to a temp dir and spawn a child
+    // JVM — keeping Spring Boot (static-analysis) and Dagger (core) in separate classloaders.
+    // See dev-log/static-code-analysis/agentic-tools-cli-integration.md.
+    dependsOn project(':static-analysis').tasks.named('bootJar')
+    from(project(':static-analysis').tasks.named('bootJar')) {
+        into 'static-analysis'
     }
 }
 

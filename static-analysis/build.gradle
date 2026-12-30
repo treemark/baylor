@@ -39,6 +39,9 @@ dependencies {
     // Graphviz DOT templating
     implementation 'org.apache.velocity:velocity-engine-core:2.3'
 
+    // CLI (hand-wired Picocli; deliberately not picocli-spring-boot-starter)
+    implementation 'info.picocli:picocli:4.7.6'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 }
 

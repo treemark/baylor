@@ -2,6 +2,7 @@ package com.baylorgenetics.agentic.cli;
 
 import static org.junit.Assert.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,14 +38,20 @@ public class SkillCopierTest {
     public void copyAllFromNestedJarReadsBootInfClasses() throws Exception {
         Path jar = tmp.getRoot().toPath().resolve("app.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
-            out.putNextEntry(new JarEntry("BOOT-INF/classes/skills/baylor-ssh/SKILL.md"));
-            out.write("---\nname: baylor-ssh\n---\n# baylor-ssh-mcp\n".getBytes(StandardCharsets.UTF_8));
-            out.closeEntry();
+            addSkill(out, "baylor-ssh", "baylor-ssh-mcp");
+            addSkill(out, "static-analysis", "render-call-graph");
         }
         Path dest = tmp.getRoot().toPath().resolve("skills");
         copier.copyAll(dest, jar);
-        Path skill = dest.resolve("baylor-ssh").resolve("SKILL.md");
-        assertTrue(Files.exists(skill));
-        assertTrue(Files.readString(skill).contains("baylor-ssh-mcp"));
+        Path ssh = dest.resolve("baylor-ssh").resolve("SKILL.md");
+        assertTrue(Files.exists(ssh));
+        assertTrue(Files.readString(ssh).contains("baylor-ssh-mcp"));
+        assertTrue(Files.exists(dest.resolve("static-analysis").resolve("SKILL.md")));
+    }
+
+    private static void addSkill(JarOutputStream out, String name, String marker) throws IOException {
+        out.putNextEntry(new JarEntry("BOOT-INF/classes/skills/" + name + "/SKILL.md"));
+        out.write(("---\nname: " + name + "\n---\n# " + marker + "\n").getBytes(StandardCharsets.UTF_8));
+        out.closeEntry();
     }
 }

@@ -19,6 +19,12 @@ JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :agentic-tools:cli:build
 | `serve <name>` | Run one MCP server over stdio (`baylor-ssh-mcp`, `baylor-postgres-mcp`, or short `ssh`) |
 | `doctor` | Report which servers/skills are installed/enabled for the current client (Cline) |
 | `install cline` | Copy the jar to `~/.baylor-agentic/`, register MCP servers in Cline, copy skills |
+| `run <command>` | Run the embedded `static-analysis` tool (`index` \| `render-call-graph`) in a child JVM |
+
+The `run` subcommand materializes the embedded `static-analysis.jar` (bundled as an opaque nested
+resource under `BOOT-INF/classes/static-analysis/`, not on the classpath) to a temp dir, spawns it
+with `${java.home}/bin/java`, and deletes the temp jar on exit — keeping Spring Boot and Dagger in
+separate classloaders.
 
 ## How discovery works
 

@@ -17,4 +17,11 @@ public interface IndexSourceNodeRepository extends JpaRepository<IndexSourceNode
 
     @Query("select n.id from IndexSourceNode n where n.repository.id = :repositoryId and n.branch = :branch")
     List<UUID> findIdsByRepositoryIdAndBranch(@Param("repositoryId") UUID repositoryId, @Param("branch") String branch);
+
+    /** Latest snapshot for a repository across all branches (branch-omitted call-graph rendering). */
+    Optional<IndexSourceNode> findFirstByRepositoryIdOrderByIndexedAtDesc(UUID repositoryId);
+
+    /** Repository display name for an index source, without triggering the lazy {@code repository} association. */
+    @Query("select n.repository.name from IndexSourceNode n where n.id = :id")
+    Optional<String> findRepositoryNameById(@Param("id") UUID id);
 }

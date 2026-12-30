@@ -1,1 +1,2 @@
 baylor-ssh
+static-analysis

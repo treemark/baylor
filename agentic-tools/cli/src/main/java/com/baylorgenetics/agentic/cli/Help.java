@@ -14,6 +14,7 @@ final class Help {
                   serve <name>        Run an MCP server over stdio (e.g. baylor-ssh-mcp).
                   doctor              Check which servers/skills are installed for your client.
                   install cline       Install the jar + register MCP servers + copy skills for Cline.
+                  run <command>       Run the static-analysis tool (index | render-call-graph).
                   help                This text.
 
                 Quick start:

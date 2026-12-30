@@ -25,12 +25,15 @@ public class CliApp implements LifeCycleListener {
     private final ServerRegistry registry;
     private final Doctor doctor;
     private final Installer installer;
+    private final StaticAnalysisRunner runner;
 
     @Inject
-    public CliApp(ImplementationRegistry registry, ServerRegistry servers, Doctor doctor, Installer installer) {
+    public CliApp(ImplementationRegistry registry, ServerRegistry servers, Doctor doctor, Installer installer,
+                  StaticAnalysisRunner runner) {
         this.registry = servers;
         this.doctor = doctor;
         this.installer = installer;
+        this.runner = runner;
         registry.register(this);
     }
 
@@ -71,6 +74,13 @@ public class CliApp implements LifeCycleListener {
                 }
                 installer.install(rest.get(0), out);
                 return 0;
+            }
+            case "run" -> {
+                if (rest.isEmpty()) {
+                    err.println("usage: java -jar baylor-agentic-tools.jar run <index|render-call-graph> [args...]");
+                    return 2;
+                }
+                return runner.run(rest);
             }
             default -> {
                 err.println("unknown command: " + cmd);

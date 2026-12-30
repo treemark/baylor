@@ -31,4 +31,14 @@ public class BaylorAgenticMainTest {
                 new PrintStream(err, true, StandardCharsets.UTF_8));
         assertEquals(2, code);
     }
+
+    @Test
+    public void runWithoutArgsReturnsTwo() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = BaylorAgenticMain.run(new String[] { "run" },
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+        assertEquals(2, code);
+    }
 }

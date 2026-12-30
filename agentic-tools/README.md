@@ -9,8 +9,8 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 | `mcp/` | Shared MCP server framework on `:core-dagger`: `McpTool` SPI, JSON-RPC dispatch, stdio transport, `~/.baylor-agentic` paths — see `mcp/README.md` for the add-a-tool template |
 | `ssh/` | `baylor-ssh-mcp` MCP server, Java 21 Gradle subproject: allowlisted SSH access to named hosts |
 | `postgres/` | `baylor-postgres-mcp` MCP server, Java 21 Gradle subproject: read-only PostgreSQL query access |
-| `skills/` | Agent skills — markdown-only Cline instructions (`<name>/SKILL.md`), no server-side code; `baylor-ssh` just points at the `baylor-ssh-mcp` MCP server |
-| `cli/` | Single-jar distribution `baylor-agentic-tools.jar`: bundles the MCP servers + a `doctor`/`install`/`serve` CLI |
+| `skills/` | Agent skills — markdown-only Cline instructions (`<name>/SKILL.md`), no server-side code; `baylor-ssh` points at the `baylor-ssh-mcp` MCP server, `static-analysis` shells out via `run` |
+| `cli/` | Single-jar distribution `baylor-agentic-tools.jar`: bundles the MCP servers + a `doctor`/`install`/`serve`/`run` CLI (embeds `static-analysis.jar`) |
 
 ## Rules
 

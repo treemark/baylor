@@ -1,68 +1,36 @@
 package com.baylor.code.analysis;
 
-import com.baylor.code.analysis.index.IndexingService;
-import com.baylor.code.analysis.index.ReindexMode;
-import org.springframework.boot.CommandLineRunner;
+import com.baylor.code.analysis.cli.IndexCommand;
+import com.baylor.code.analysis.cli.RenderCallGraphCommand;
+import com.baylor.code.analysis.cli.StaticAnalysisCli;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+import picocli.CommandLine;
 
 /**
- * Entry point for the static code analysis indexer.
+ * Entry point for the static code analysis tool. Boots the Spring context (so the JPA
+ * schema is validated against the local PostgreSQL), then hands control to a hand-wired
+ * Picocli {@link CommandLine} whose subcommands ({@code index}, {@code render-call-graph})
+ * are Spring beans injected from that context.
  *
- * <p>Boots the Spring context (so the JPA schema is validated against the local
- * PostgreSQL via {@code ddl-auto=update}), then runs the indexing pipeline as a
- * {@link CommandLineRunner}. The pipeline currently indexes the containment chain
- * {@code repository -> index source -> project -> file -> line}; AST parsing (class /
- * method / field / import) and edge generation are added incrementally.</p>
- *
- * <p>Repository discovery config is read from the classpath {@code repositories.yaml}
- * so the tool runs standalone from a jar; override with
- * {@code --repositories-config=<path-or-classpath>}.</p>
+ * <p>Invoked directly during development ({@code java -jar static-analysis.jar index
+ * --full-reindex}) or spawned by the unified CLI's {@code run} command from within
+ * {@code baylor-agentic-tools.jar}. Repository discovery config is read from the classpath
+ * {@code repositories.yaml} by default; override with {@code --repositories-config}.</p>
  */
 @SpringBootApplication
-public class StaticAnalysisApplication implements CommandLineRunner {
-
-    private final IndexingService indexingService;
-
-    public StaticAnalysisApplication(IndexingService indexingService) {
-        this.indexingService = indexingService;
-    }
+public class StaticAnalysisApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(StaticAnalysisApplication.class, args);
-    }
-
-    @Override
-    public void run(String... args) {
-        indexingService.run(resolveConfigArg(args), resolveMode(args));
-    }
-
-    private static ReindexMode resolveMode(String[] args) {
-        if (hasArg(args, "--full-reindex")) {
-            return ReindexMode.FULL_REINDEX;
-        }
-        if (hasArg(args, "--update-branch-tip")) {
-            return ReindexMode.UPDATE_BRANCH_TIP;
-        }
-        return ReindexMode.SNAPSHOT_PER_COMMIT;
-    }
-
-    private static String resolveConfigArg(String[] args) {
-        for (String arg : args) {
-            if (arg.startsWith("--repositories-config=")) {
-                return arg.substring("--repositories-config=".length());
-            }
-        }
-        return null;
-    }
-
-    private static boolean hasArg(String[] args, String flag) {
-        for (String arg : args) {
-            if (flag.equals(arg)) {
-                return true;
-            }
-        }
-        return false;
+        ConfigurableApplicationContext context =
+                SpringApplication.run(StaticAnalysisApplication.class, args);
+        CommandLine commandLine = new CommandLine(new StaticAnalysisCli());
+        commandLine.addSubcommand(context.getBean(IndexCommand.class));
+        commandLine.addSubcommand(context.getBean(RenderCallGraphCommand.class));
+        int exitCode = commandLine.execute(args);
+        context.close();
+        System.exit(exitCode);
     }
 }
 
