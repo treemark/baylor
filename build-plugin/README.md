@@ -5,14 +5,14 @@ Gradle convention plugins and code generators for the Java and Arduino subprojec
 | Plugin id | Class | Purpose |
 |---|---|---|
 | `baylorgenetics.build` | `BaylorGeneticsBuildPlugin` | Registers the `showBuildInfo` task |
-| `baylorgenetics.java-conventions` | `JavaConventionsPlugin` | Java 21 bytecode, Dagger/Lombok/SLF4J/Logback/JUnit defaults, `jarTest`, `countLines` |
+| `baylorgenetics.core-dagger-conventions` | `CoreDaggerConventionsPlugin` | Java 21 bytecode, Dagger/Lombok/SLF4J/Logback/JUnit defaults, `jarTest`, `countLines` |
 | `baylorgenetics.repackage` | `RepackageConventionsPlugin` | Spring-Boot-style nested executable jar (BOOT-INF/classes + BOOT-INF/lib + loader) for `java -jar` distribution |
 | `baylorgenetics.arduino-conventions` | `ArduinoConventionsPlugin` | PlatformIO sketch conventions |
 | `baylorgenetics.arduino-protocol` | `ArduinoProtocolPlugin` | Generates firmware protocol headers from a Java protocol model (`messages_h.vm`) |
 
 ## Consuming
 
-Root `settings.gradle` wires this build in with `pluginManagement { includeBuild 'build-plugin' }`, so subprojects apply the ids without a version (see `core/build.gradle`).
+Root `settings.gradle` wires this build in with `pluginManagement { includeBuild 'build-plugin' }`, so subprojects apply the ids without a version (see `core-dagger/build.gradle`).
 
 Published coordinates: `com.baylorgenetics.gradle:build-plugin:current-SNAPSHOT`.
 

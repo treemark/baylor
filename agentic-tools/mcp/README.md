@@ -1,6 +1,6 @@
 # agentic-tools/mcp
 
-Shared MCP server framework on `:core`: JSON-RPC 2.0 dispatch, the `McpTool` SPI,
+Shared MCP server framework on `:core-dagger`: JSON-RPC 2.0 dispatch, the `McpTool` SPI,
 a stdio transport and the `~/.baylor-agentic` path helper. Servers such as
 `../ssh` depend on this module and add only their tools and Dagger module.
 
@@ -61,7 +61,7 @@ negotiated protocol supports it); errors are `isError: true` with a plain messag
 - Stdout is protocol-only. Launch with `-Dbaylor.core.profile=headless` (core logs to
   stderr, no telnetd shell, no process monitor, daemon threads so the JVM exits on EOF).
 - **Always add `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener`.**
-  `core.jar` ships a `logback.xml` of its own, so logback finds two `logback.xml`
+  `core-dagger.jar` ships a `logback.xml` of its own, so logback finds two `logback.xml`
   resources and prints its status dump ("occurs multiple times ...") to **stdout**,
   which corrupts the stream (and can deadlock a caller that waits before draining the
   pipe). Belt-and-braces: put `<statusListener class="...NopStatusListener"/>` in the

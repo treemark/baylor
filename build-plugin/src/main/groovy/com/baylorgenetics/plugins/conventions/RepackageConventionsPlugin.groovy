@@ -16,7 +16,7 @@ import org.gradle.api.tasks.bundling.ZipEntryCompression
  *
  * <p>Requires {@code spring-boot-loader} (zero transitive dependencies) to be resolvable,
  * i.e. the consuming project needs Maven Central on its repositories (provided by
- * {@code baylorgenetics.java-conventions}).
+ * {@code baylorgenetics.core-dagger-conventions}).
  */
 class RepackageConventionsPlugin implements Plugin<Project> {
 

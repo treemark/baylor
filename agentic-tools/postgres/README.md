@@ -2,7 +2,7 @@
 
 Read-only PostgreSQL MCP stdio server: JSON-RPC 2.0, newline-delimited. Lets a coding
 agent discover schema and run SELECT-only queries against a configured Postgres instance.
-Java 21, built on `:core` + `:agentic-tools:mcp` (sibling of `../ssh`).
+Java 21, built on `:core-dagger` + `:agentic-tools:mcp` (sibling of `../ssh`).
 
 ## Build and run
 

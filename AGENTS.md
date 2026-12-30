@@ -5,7 +5,7 @@
 **Keep text added to markdown files or source file comments brief and concise to conserve tokens**
 **Stop ask the user when unexpected issues arise during ACT mode execution** 
 **When acting on steps defined in a markdown file, stop and update the dev-log between each step and then ask for user feedback**
-**Java on the core framework:** scripts, MCP servers and the servers behind agent skills are written in Java 21 on top of `core/` (see §7). No new Perl/Python/PowerShell/shell tooling.
+**Java on the core framework:** scripts, MCP servers and the servers behind agent skills are written in Java 21 on top of `core-dagger/` (see §7). No new Perl/Python/PowerShell/shell tooling.
 **Edit-tool size limit (verified 2026-07-10 in finance project, same IDE/Cline plugin):** the in-IDE `replace_in_file` and `write_to_file` tools silently clip payloads that exceed roughly **16 KB** (confirmed by bisection: 15.4 KB works, 16.6 KB fails, 50 KB truncates mid-line). Above the threshold the tool may report success but leave the file unchanged, or write a partial result ending mid-line. **Workaround:** for any edit that might exceed the threshold, break it into several smaller `replace_in_file` or `write_to_file` calls, each well under 16 KB. `write_to_file` of a full file is the documented fallback when `replace_in_file` fails 3 times in a row on the same edit; the file must still be under 16 KB to avoid the same clipping. **Always read the file back after each call** to verify the write actually took effect.
 **Response-size limit on long plans (observed 2026-08-17, Session 17):** the `plan_mode_respond` (and `attempt_completion`) tools can also be silently truncated mid-bullet if the response is too long. Confirmed concretely when the Session 17 plan was cut off at the second bullet of "Key risks and open questions". **Workaround:** for long plans, end the first `plan_mode_respond` call with a clear "(continued in next message)" marker and issue a follow-up `plan_mode_respond` for the next chunk. Keep each chunk under ~3 KB of prose to stay safely below the threshold.
 These guidelines are for AI agents (and humans) making changes in this repo.
@@ -118,9 +118,9 @@ Every session that makes one or more write operations **must** maintain a progre
 - Cross-reference other dev-log entries by their new path, e.g. `dev-log/pagination/pagination-end-to-end-plan.md`.
 - If the dev-log file itself does not yet exist, create it before or immediately after the first write operation.
 
-## 6. Foundational Java modules (`core/`, `build-plugin/`)
+## 6. Foundational Java modules (`core-dagger/`, `build-plugin/`)
 
-- `core/` is the base for every Java subproject — read `core/README.md` before editing Java code there.
+- `core-dagger/` is the base for every Java subproject — read `core-dagger/README.md` before editing Java code there.
 - DI via Dagger `@Inject` only; never `new` a service. Register with `ImplementationRegistry` for `onStartup()`.
 - `Drone*` names (`DroneCoreApp`, `DroneCoreModule`) are legacy aliases for `Core*` — do not add new ones.
 - No explicit deregistration: the registry holds weak references; strong ownership is the lifecycle signal.
@@ -129,13 +129,13 @@ Every session that makes one or more write operations **must** maintain a progre
 
 ## 7. Tooling language — Java on the core framework
 
-- Scripts, MCP servers and the servers behind agent skills/SKILL.md files are **Java 21 Gradle subprojects built on `:core`**. No new Perl, Python, PowerShell or shell implementations.
-- Use the core conventions: Dagger `@Inject` (never `new` a service), `ImplementationRegistry`/`LifeCycleListener` for startup, SLF4J logging, `CoreThreadPool`/`CoreScheduler` for async work, Lombok where useful, `baylorgenetics.java-conventions`.
+- Scripts, MCP servers and the servers behind agent skills/SKILL.md files are **Java 21 Gradle subprojects built on `:core-dagger`**. No new Perl, Python, PowerShell or shell implementations.
+- Use the core conventions: Dagger `@Inject` (never `new` a service), `ImplementationRegistry`/`LifeCycleListener` for startup, SLF4J logging, `CoreThreadPool`/`CoreScheduler` for async work, Lombok where useful, `baylorgenetics.core-dagger-conventions`.
 - Keep protocol/transport adapters (stdio JSON-RPC, HTTP) thin; logic belongs in `@Inject` services so it is testable and reusable by both a server and a skill.
 - Shell scripts are bootstrap-only (e.g. `scripts/install-agentic-tools.sh`, which installs the Java artifacts). Do not grow new features into them.
 - MCP servers depend on `:agentic-tools:mcp` (JSON-RPC dispatch, `McpTool` SPI, stdio transport) and launch with the core headless profile plus `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener` — see `agentic-tools/mcp/README.md`. No standalone MCP servers.
 - Every Dagger entry point — the MCP servers and the unified CLI (`:agentic-tools:cli`) — includes `CoreModule` in its `@Component` and bootstraps with `app()` then `core().init()` (as `SshMcpMain` does), so core's logging and lifecycle listeners come online for every invocation. The CLI's `serve` invokes an `McpServerLauncher` discovered via `java.util.ServiceLoader`; a launcher may boot a Dagger graph (`baylor-ssh-mcp`, `baylor-postgres-mcp`) or a Spring app (the future `static-analysis` MCP query server).
-- **Exception — `static-analysis`:** the static code analysis indexer is a standalone **Spring Boot 4 + Hibernate** subproject. It does **not** build on `:core` and does not apply `baylorgenetics.java-conventions`. It is a data/indexing tool, not an MCP server or shell tool. Do not "fix" it back onto `:core`. Its future MCP query server may still build on `:agentic-tools:mcp`.
+- **Exception — `static-analysis`:** the static code analysis indexer is a standalone **Spring Boot 4 + Hibernate** subproject. It does **not** build on `:core-dagger` and does not apply `baylorgenetics.core-dagger-conventions`. It is a data/indexing tool, not an MCP server or shell tool. Do not "fix" it back onto `:core-dagger`. Its future MCP query server may still build on `:agentic-tools:mcp`.
 
 ## 8. Agentic tooling installation check
 

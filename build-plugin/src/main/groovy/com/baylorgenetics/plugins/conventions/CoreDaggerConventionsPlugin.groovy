@@ -21,7 +21,7 @@ import org.gradle.api.tasks.testing.Test
  *   <li>countLines task</li>
  * </ul>
  */
-class JavaConventionsPlugin implements Plugin<Project> {
+class CoreDaggerConventionsPlugin implements Plugin<Project> {
 
     @Override
     void apply(Project project) {

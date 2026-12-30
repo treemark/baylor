@@ -239,7 +239,7 @@ That combination makes `core` unusually well suited for:
 
 ## Related documentation
 
-- `core/README.md`
-- `core/src/main/java/com/baylorgenetics/core/registry/ImplementationRegistry.java`
-- `core/src/main/java/com/baylorgenetics/core/registry/ImplementationRegistryImpl.java`
-- `core/src/main/java/com/baylorgenetics/core/registry/WeakList.java`
+- `core-dagger/README.md`
+- `core-dagger/src/main/java/com/baylorgenetics/core/registry/ImplementationRegistry.java`
+- `core-dagger/src/main/java/com/baylorgenetics/core/registry/ImplementationRegistryImpl.java`
+- `core-dagger/src/main/java/com/baylorgenetics/core/registry/WeakList.java`

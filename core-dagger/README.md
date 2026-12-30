@@ -1,6 +1,6 @@
-# core
+# core-dagger
 
-The foundation module of this repo. Every Java subproject depends on `core`. It establishes the Dagger 2 dependency injection graph, the runtime `ImplementationRegistry`, the thread pool, scheduler, logging pipeline, HTTP client, BeanShell scripting, property management, and lifecycle hooks that all other modules build upon.
+The foundation module of this repo. Every Java subproject depends on `core-dagger`. It establishes the Dagger 2 dependency injection graph, the runtime `ImplementationRegistry`, the thread pool, scheduler, logging pipeline, HTTP client, BeanShell scripting, property management, and lifecycle hooks that all other modules build upon.
 
 For a deeper explanation of the registry architecture, weak-reference event model, and why this pattern is valuable for embedded and game-like runtimes, see [DESIGN.md](./DESIGN.md).
 
@@ -202,4 +202,4 @@ Headless boot writes nothing outside stderr — keep it that way (`System.out` b
 - **`CoreComponent` is the injection root.** Subproject components should include `CoreModule` in their `@Component(modules = {...})` declaration to inherit core bindings.
 - **Logging:** Use SLF4J (`LoggerFactory.getLogger(...)`) everywhere. Do not use `System.out` or Log4j directly.
 - **Threading:** Submit async work to `CoreThreadPool` via `@Named("coreThreadPool") ExecutorService`. Use `CoreScheduler` for periodic tasks. Do not create raw threads.
-- **Agentic tooling lives on this module:** MCP servers, agent skills and automation scripts are Java subprojects built on `core` (`@Inject` services + `ImplementationRegistry`) — see `AGENTS.md` §7.
+- **Agentic tooling lives on this module:** MCP servers, agent skills and automation scripts are Java subprojects built on `core-dagger` (`@Inject` services + `ImplementationRegistry`) — see `AGENTS.md` §7.

@@ -6,7 +6,7 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 
 | Path | Purpose |
 |------|---------|
-| `mcp/` | Shared MCP server framework on `:core`: `McpTool` SPI, JSON-RPC dispatch, stdio transport, `~/.baylor-agentic` paths — see `mcp/README.md` for the add-a-tool template |
+| `mcp/` | Shared MCP server framework on `:core-dagger`: `McpTool` SPI, JSON-RPC dispatch, stdio transport, `~/.baylor-agentic` paths — see `mcp/README.md` for the add-a-tool template |
 | `ssh/` | `baylor-ssh-mcp` MCP server, Java 21 Gradle subproject: allowlisted SSH access to named hosts |
 | `postgres/` | `baylor-postgres-mcp` MCP server, Java 21 Gradle subproject: read-only PostgreSQL query access |
 | `skills/` | Agent skills — markdown-only Cline instructions (`<name>/SKILL.md`), no server-side code; `baylor-ssh` just points at the `baylor-ssh-mcp` MCP server |
@@ -15,7 +15,7 @@ MCP servers and agent skills that give coding agents access to Baylor environmen
 ## Rules
 
 - **Java on the core framework:** every MCP server and the server side of every skill is a
-  Java 21 Gradle subproject built on `:core` (Dagger `@Inject`, `ImplementationRegistry`,
+  Java 21 Gradle subproject built on `:core-dagger` (Dagger `@Inject`, `ImplementationRegistry`,
   SLF4J) — see `AGENTS.md` §7. No new Perl/shell/Python tools.
 - MCP servers depend on `:agentic-tools:mcp` and launch with the core headless profile
   (`-Dbaylor.core.profile=headless`, `-Dlogback.statusListenerClass=...NopStatusListener`) so

@@ -15,11 +15,11 @@ Launcher for Cline: `agentic-tools/ssh/build/install/baylor-ssh-mcp/bin/baylor-s
 (use it as `command`, no `args`). Needs `JAVA_HOME` or `java` on `PATH`. Prefer the unified
 `java -jar baylor-agentic-tools.jar serve baylor-ssh-mcp` (see `../cli/README.md`).
 
-Built on `:core` + `:agentic-tools:mcp`. The launcher passes
+Built on `:core-dagger` + `:agentic-tools:mcp`. The launcher passes
 `-Dbaylor.core.profile=headless` (stderr logging, no BeanShell telnetd, no process
 monitor, daemon threads so the JVM exits on stdin EOF), `-Dbaylor.core.log.level=warn`
 and `-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener`
-(`core.jar` ships a `logback.xml` too; logback's status dump would otherwise land on
+(`core-dagger.jar` ships a `logback.xml` too; logback's status dump would otherwise land on
 stdout). `SshMcpMain` builds the Dagger component, calls `core().init()` to fire the
 lifecycle listeners, then hands stdio to `McpStdioTransport.serve()`.
 `src/main/resources/logback.xml` also silences logback status output and logs to

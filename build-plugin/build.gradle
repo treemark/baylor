@@ -47,9 +47,9 @@ gradlePlugin {
             id = 'baylorgenetics.arduino-protocol'
             implementationClass = 'com.baylorgenetics.plugins.arduino.ArduinoProtocolPlugin'
         }
-        javaConventionsPlugin {
-            id = 'baylorgenetics.java-conventions'
-            implementationClass = 'com.baylorgenetics.plugins.conventions.JavaConventionsPlugin'
+        coreDaggerConventionsPlugin {
+            id = 'baylorgenetics.core-dagger-conventions'
+            implementationClass = 'com.baylorgenetics.plugins.conventions.CoreDaggerConventionsPlugin'
         }
         arduinoConventionsPlugin {
             id = 'baylorgenetics.arduino-conventions'

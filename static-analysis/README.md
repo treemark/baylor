@@ -12,8 +12,8 @@ into a PostgreSQL graph of polymorphic nodes and typed edges.
 - Apache Velocity (`velocity-engine-core`) + Graphviz `dot` for DOT graph rendering (`visualization/`).
 
 This module is a deliberate exception to the repo-wide Java conventions: it is a
-standalone Spring Boot data/indexing tool that does **not** build on `:core` and does
-**not** apply `baylorgenetics.java-conventions`. It is not an MCP server or shell tool.
+standalone Spring Boot data/indexing tool that does **not** build on `:core-dagger` and does
+**not** apply `baylorgenetics.core-dagger-conventions`. It is not an MCP server or shell tool.
 
 ## Layout
 

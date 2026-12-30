@@ -8,7 +8,7 @@ pluginManagement {
 
 rootProject.name = 'baylor'
 
-include 'core'
+include 'core-dagger'
 include 'agentic-tools:mcp'
 include 'agentic-tools:ssh'
 include 'agentic-tools:postgres'
