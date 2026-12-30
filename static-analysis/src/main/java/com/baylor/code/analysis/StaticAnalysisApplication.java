@@ -1,6 +1,7 @@
 package com.baylor.code.analysis;
 
 import com.baylor.code.analysis.index.IndexingService;
+import com.baylor.code.analysis.index.ReindexMode;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -33,7 +34,17 @@ public class StaticAnalysisApplication implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        indexingService.run(resolveConfigArg(args), hasArg(args, "--full-reindex"));
+        indexingService.run(resolveConfigArg(args), resolveMode(args));
+    }
+
+    private static ReindexMode resolveMode(String[] args) {
+        if (hasArg(args, "--full-reindex")) {
+            return ReindexMode.FULL_REINDEX;
+        }
+        if (hasArg(args, "--update-branch-tip")) {
+            return ReindexMode.UPDATE_BRANCH_TIP;
+        }
+        return ReindexMode.SNAPSHOT_PER_COMMIT;
     }
 
     private static String resolveConfigArg(String[] args) {

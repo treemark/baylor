@@ -59,6 +59,10 @@ RECORD/ANNOTATION), resolving the open kind decision. CALLS/REFERENCES_FIELD edg
 resolved via the symbol solver (`JavaStructureParser` emits `declaringTypeFqn.name`;
 `CallFieldResolver` sets `target_id`). See `dev-log/static-code-analysis/symbol-solver-resolution.md`.
 
+Follow-up (2026-12-30): the model has since grown to 23 source files and the schema to 18
+node/edge tables (V1's 16 plus `java_parameter_node`/`annotates_edge` from V5); the "21 files" and
+"16 tables" figures above are dated. Reconciled with the design doc and README in the same pass.
+
 ## Recommended next steps
 
 - Boot-context smoke test validating `ddl-auto=update` against the local Postgres (the schema is

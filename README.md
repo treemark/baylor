@@ -14,6 +14,7 @@ agentic tooling, helper scripts, and development logs that support other work.
 | `scripts/` | Reusable automation and helper scripts |
 | `docs/` | Longer-form notes and references |
 | `agentic-tools/` | MCP servers and agent skills for Baylor environments |
+| `static-analysis/` | Standalone Spring Boot + Hibernate AST source indexer (an `AGENTS.md` §7 exception) — see `static-analysis/README.md` |
 
 ## Build
 
@@ -38,4 +39,5 @@ Foundational modules in place: `core/` + `build-plugin/`. Agentic tools:
 `agentic-tools/mcp` (shared MCP server framework on `:core`), `agentic-tools/ssh`
 (`baylor-ssh-mcp`), `agentic-tools/postgres` (`baylor-postgres-mcp`), and
 `agentic-tools/cli` (single-jar `baylor-agentic-tools.jar` distribution with a
-`serve`/`doctor`/`install` CLI).
+`serve`/`doctor`/`install` CLI). `static-analysis/` is a standalone Spring Boot + Hibernate
+source indexer (an `AGENTS.md` §7 exception) into a Postgres node/edge graph.

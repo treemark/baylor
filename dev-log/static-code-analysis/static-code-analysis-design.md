@@ -27,30 +27,30 @@ Base **`Node`** (table `node`): `id UUID PK`, `node_type NodeType` (discriminato
 | `RepositoryNode` | `repository_node` | name, git_remote_url |
 | `IndexSourceNode` | `index_source_node` | repository_id, branch, commit_sha, root_path, source_type, indexed_at, completed_at, status, error_message |
 | `ProjectNode` | `project_node` | name, path, build_tool (MAVEN or GRADLE), group_id, artifact_id, version, index_source_id, parent_id |
-| `FileNode` | `file_node` | project_id, path, language, sha256, line_count |
+| `FileNode` | `file_node` | project_id, path, language, sha256, line_count, ast_status (PENDING/PARSED/FAILED) |
 | `LineNode` | `line_node` | file_id, line_number, content |
 | `JavaClassNode` | `java_class_node` | file_id (nullable) or library_id (nullable), fqn, simple_name, kind, package_name, modifiers, superclass_id (self-FK), superclass_fqn |
 | `JavaMethodNode` | `java_method_node` | class_id, name, signature, return_type_fqn, return_type_id (FK → JavaClassNode), modifiers, line_start, line_end, is_constructor, overridden_method_id (self-FK), overridden_signature |
 | `JavaParameterNode` | `java_parameter_node` | method_id, name, type_fqn, position, is_varargs, modifiers |
 | `JavaFieldNode` | `java_field_node` | class_id, name, type_fqn, modifiers, line, is_static, is_final |
 | `JavaImportNode` | `java_import_node` | file_id, imported_fqn, is_static, is_wildcard |
-| `JavaLibraryNode` | `java_library_node` | group_id, artifact_id, version |
+| `JavaLibraryNode` | `java_library_node` | group_id, artifact_id, version, resolved_version |
 
 Containment chain: `RepositoryNode ← IndexSourceNode ← ProjectNode ← FileNode ← (LineNode | JavaImportNode | JavaClassNode ← (JavaMethodNode ← JavaParameterNode | JavaFieldNode))`; library classes instead hang off `JavaLibraryNode ← JavaClassNode ← (JavaMethodNode ← JavaParameterNode | JavaFieldNode)`. A `JavaClassNode` sets exactly one of `file_id` / `library_id`.
 
 ### Edge model
 
-Base **`Edge`** (table `edge`): `id UUID PK`, `edge_type EdgeType` (discriminator), `source_id UUID → node.id`, `target_id UUID → node.id (nullable)`, `created_at`, `updated_at`. `source_id`/`target_id` are plain UUID columns (not `@ManyToOne`) so a load never triggers a polymorphic join across the node hierarchy; the caller resolves the node by id. `target_id` is nullable only for `AnnotatesEdge`, whose annotation type is frequently external/unindexed.
+Base **`Edge`** (table `edge`): `id UUID PK`, `edge_type EdgeType` (discriminator), `source_id UUID → node.id`, `target_id UUID → node.id (nullable)`, `target_ref String (nullable)`, `created_at`, `updated_at`. `source_id`/`target_id` are plain UUID columns (not `@ManyToOne`) so a load never triggers a polymorphic join across the node hierarchy; the caller resolves the node by id. `target_id` is nullable only for `AnnotatesEdge`, whose annotation type is frequently external/unindexed.
 
 | Subclass | Extra columns | Source → target |
 |---|---|---|
 | `CallsEdge` | call_site_line, argument_count | method → method |
 | `ImplementsEdge` | — | class → interface |
 | `ReferencesFieldEdge` | — | method → field |
-| `DependsOnLibraryEdge` | scope | project → library |
+| `DependsOnLibraryEdge` | configuration, scope (LibraryScope), direct | project → library |
 | `AnnotatesEdge` | annotation_fqn, member_values (jsonb) | element → annotation type |
 
-Enums: `NodeType { REPOSITORY, INDEX_SOURCE, PROJECT, FILE, LINE, JAVA_CLASS, JAVA_METHOD, JAVA_PARAMETER, JAVA_FIELD, JAVA_IMPORT, JAVA_LIBRARY }`; `EdgeType { CALLS, IMPLEMENTS, REFERENCES_FIELD, DEPENDS_ON_LIBRARY, ANNOTATES }`.
+Enums: `NodeType { REPOSITORY, INDEX_SOURCE, PROJECT, FILE, LINE, JAVA_CLASS, JAVA_METHOD, JAVA_PARAMETER, JAVA_FIELD, JAVA_IMPORT, JAVA_LIBRARY }`; `EdgeType { CALLS, IMPLEMENTS, REFERENCES_FIELD, DEPENDS_ON_LIBRARY, ANNOTATES }`. Also `ClassKind { CLASS, INTERFACE, ENUM, RECORD, ANNOTATION }`, `LibraryScope { COMPILE, RUNTIME, TEST, ANNOTATION_PROCESSOR }`, `FileNode.AstStatus { PENDING, PARSED, FAILED }`, `IndexSourceNode.IndexStatus { RUNNING, COMPLETED, FAILED }`, `IndexSourceNode.SourceType { GITHUB, LOCAL }`.
 
 ### Discovery config (YAML)
 
@@ -70,7 +70,7 @@ repositories:
 
 1. Load `repositories.yaml`.
 2. Per repo: record git commit sha, walk source files, compute `sha256`.
-3. **Incremental:** diff hashes vs. DB, parse only new/changed files; `--full-reindex` drops and rebuilds.
+3. **Incremental:** diff hashes vs. DB, parse only new/changed files. Snapshot reuse is three-mode: the default keeps one snapshot per commit (new commit → new snapshot, old preserved), `--update-branch-tip` reuses the branch tip in place, and `--full-reindex` purges and rebuilds.
 4. Parse Java with JavaParser + SymbolSolver in parallel (bounded `TaskExecutor`).
 5. Resolve method calls → declarations to emit `CallsEdge` / `ImplementsEdge` etc.
 6. **Dependencies:** `ProcessBuilder` → `./gradlew dependencies` / `mvn -q dependency:tree`, parse → `JavaLibraryNode` + `DependsOnLibraryEdge`.
@@ -97,12 +97,8 @@ repositories:
 
 ## Recommended next steps
 
-- Boot-context smoke test — covered by the stage-1 end-to-end run (see `index-pipeline-repo-to-line.md`).
-- Implement the AST-parsing stage (JavaParser → JavaClassNode/JavaMethodNode/JavaParameterNode/JavaFieldNode/JavaImportNode, then edges incl. `AnnotatesEdge`). The containment stage (repository → index-source → project → file → line) is complete.
-- Implement the dependency stage (`./gradlew dependencies` / `mvn dependency:tree` → JavaLibraryNode + DependsOnLibraryEdge).
-- Decide cascade/delete semantics across the joined hierarchy (DB `ON DELETE CASCADE` can orphan `node` rows).
-- `JavaClassNode.kind` is now a `ClassKind` enum (CLASS/INTERFACE/ENUM/RECORD/ANNOTATION); resolved.
-  `modifiers` remains a comma-separated `String`.
+- Maven dependency enumeration + parser-path validation (still Gradle-only).
+- Materialize external annotation types and JDK-only superclasses as library-backed nodes; detect external class `kind` from bytecode (currently hardcoded `ClassKind.CLASS`).
 - Later: MCP query server on `:agentic-tools:mcp` for agent access to the graph.
 
 ## Change log
@@ -120,3 +116,4 @@ repositories:
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 12:00 | Java-prefixed node names; edges stay language-neutral (see rename-java-nodes.md) |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 13:15 | Added JavaParameterNode, AnnotatesEdge, method return_type_id; nullable edge.target_id |
 | `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-29 18:07 | kind → ClassKind enum; symbol-solver call/field resolution noted |
+| `dev-log/static-code-analysis/static-code-analysis-design.md` | 2026-12-30 13:30 | Audit sync: ast_status/target_ref/resolved_version/LibraryScope/direct; 3-mode reindex; current next-steps |

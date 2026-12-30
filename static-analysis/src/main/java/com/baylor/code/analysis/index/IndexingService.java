@@ -66,14 +66,14 @@ public class IndexingService {
         this.transactionTemplate = transactionTemplate;
     }
 
-    public void run(String configArg, boolean fullReindex) {
+    public void run(String configArg, ReindexMode mode) {
         RepositoriesConfig config = configLoader.load(configArg);
         for (RepositoryEntry entry : config.getRepositories()) {
-            indexRepository(entry, fullReindex);
+            indexRepository(entry, mode);
         }
     }
 
-    private void indexRepository(RepositoryEntry entry, boolean fullReindex) {
+    private void indexRepository(RepositoryEntry entry, ReindexMode mode) {
         log.info("Indexing repository '{}' ({})", entry.getName(), entry.getPath());
         Path root = Path.of(entry.getPath()).toAbsolutePath().normalize();
         if (!root.toFile().isDirectory()) {
@@ -82,7 +82,7 @@ public class IndexingService {
 
         GitInfoService.GitInfo git = gitInfoService.detect(root).orElse(null);
         UUID repositoryId = findOrCreateRepository(entry, git);
-        IndexSourceResult source = resolveIndexSource(repositoryId, git, root, fullReindex);
+        IndexSourceResult source = resolveIndexSource(repositoryId, git, root, mode);
         if (source.skip()) {
             log.info("Skipping '{}': already indexed this commit", entry.getName());
             return;
@@ -123,46 +123,77 @@ public class IndexingService {
     }
 
     private IndexSourceResult resolveIndexSource(UUID repositoryId, GitInfoService.GitInfo git,
-                                                 Path root, boolean fullReindex) {
+                                                 Path root, ReindexMode mode) {
         return transactionTemplate.execute(status -> {
             RepositoryNode repository = repositoryNodeRepository.getReferenceById(repositoryId);
             String branch = git != null && git.branch() != null ? git.branch() : "unknown";
             String commitSha = git != null ? git.commitSha() : null;
 
-            IndexSourceNode tip = indexSourceNodeRepository
-                    .findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(repositoryId, branch)
-                    .orElse(null);
-
-            if (fullReindex) {
+            if (mode == ReindexMode.FULL_REINDEX) {
                 for (UUID stale : indexSourceNodeRepository.findIdsByRepositoryIdAndBranch(repositoryId, branch)) {
                     log.info("Full reindex: purging prior snapshot {} ({} node rows)",
                             stale, graphDeleteService.deleteIndexSource(stale));
                 }
-                tip = null;
-            } else if (tip != null
-                    && Objects.equals(tip.getCommitSha(), commitSha)
-                    && tip.getStatus() == IndexStatus.COMPLETED) {
-                log.info("Index source {} already complete @ {} (commit {}); skipping",
-                        tip.getId(), branch, commitSha);
-                return new IndexSourceResult(tip.getId(), true);
+                return createIndexSource(repository, branch, commitSha, root);
             }
 
-            if (tip == null) {
-                tip = new IndexSourceNode();
-                tip.setRepository(repository);
-                tip.setBranch(branch);
-                tip.setSourceType(IndexSourceNode.SourceType.LOCAL);
+            IndexSourceNode existing = findExisting(repositoryId, branch, commitSha, mode);
+            if (existing != null
+                    && Objects.equals(existing.getCommitSha(), commitSha)
+                    && existing.getStatus() == IndexStatus.COMPLETED) {
+                log.info("Index source {} already complete @ {} (commit {}); skipping",
+                        existing.getId(), branch, commitSha);
+                return new IndexSourceResult(existing.getId(), true);
             }
-            tip.setCommitSha(commitSha);
-            tip.setRootPath(root.toString());
-            tip.setIndexedAt(Instant.now());
-            tip.setCompletedAt(null);
-            tip.setErrorMessage(null);
-            tip.setStatus(IndexStatus.RUNNING);
-            tip = indexSourceNodeRepository.save(tip);
-            log.info("Index source {} @ {} now indexing commit {}", tip.getId(), branch, commitSha);
-            return new IndexSourceResult(tip.getId(), false);
+
+            if (existing != null) {
+                updateForReindex(existing, commitSha, root);
+                log.info("Index source {} @ {} now indexing commit {}", existing.getId(), branch, commitSha);
+                return new IndexSourceResult(existing.getId(), false);
+            }
+
+            return createIndexSource(repository, branch, commitSha, root);
         });
+    }
+
+    /** Locates the snapshot this run should write into: the branch tip for
+     *  {@link ReindexMode#UPDATE_BRANCH_TIP} (or when the commit sha is unknown), otherwise the
+     *  snapshot already recorded for the current commit sha. */
+    private IndexSourceNode findExisting(UUID repositoryId, String branch, String commitSha,
+                                         ReindexMode mode) {
+        if (mode == ReindexMode.UPDATE_BRANCH_TIP || commitSha == null) {
+            return indexSourceNodeRepository
+                    .findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(repositoryId, branch)
+                    .orElse(null);
+        }
+        return indexSourceNodeRepository
+                .findByRepositoryIdAndBranchAndCommitSha(repositoryId, branch, commitSha)
+                .orElse(null);
+    }
+
+    /** Creates a fresh snapshot for the branch/commit (used by {@link ReindexMode#FULL_REINDEX}
+     *  and when the default mode has no snapshot for the current commit). */
+    private IndexSourceResult createIndexSource(RepositoryNode repository, String branch,
+                                                String commitSha, Path root) {
+        IndexSourceNode node = new IndexSourceNode();
+        node.setRepository(repository);
+        node.setBranch(branch);
+        node.setSourceType(IndexSourceNode.SourceType.LOCAL);
+        updateForReindex(node, commitSha, root);
+        IndexSourceNode saved = indexSourceNodeRepository.save(node);
+        log.info("Index source {} @ {} now indexing commit {}", saved.getId(), branch, commitSha);
+        return new IndexSourceResult(saved.getId(), false);
+    }
+
+    /** (Re)marks a snapshot for indexing: commit sha, root path, RUNNING status, cleared
+     *  completion/error fields. */
+    private void updateForReindex(IndexSourceNode node, String commitSha, Path root) {
+        node.setCommitSha(commitSha);
+        node.setRootPath(root.toString());
+        node.setIndexedAt(Instant.now());
+        node.setCompletedAt(null);
+        node.setErrorMessage(null);
+        node.setStatus(IndexStatus.RUNNING);
     }
 
     /** Outcome of resolving an index source: either an existing, complete snapshot to skip,

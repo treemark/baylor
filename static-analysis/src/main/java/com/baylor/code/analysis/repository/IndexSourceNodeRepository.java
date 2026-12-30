@@ -13,6 +13,8 @@ public interface IndexSourceNodeRepository extends JpaRepository<IndexSourceNode
 
     Optional<IndexSourceNode> findFirstByRepositoryIdAndBranchOrderByIndexedAtDesc(UUID repositoryId, String branch);
 
+    Optional<IndexSourceNode> findByRepositoryIdAndBranchAndCommitSha(UUID repositoryId, String branch, String commitSha);
+
     @Query("select n.id from IndexSourceNode n where n.repository.id = :repositoryId and n.branch = :branch")
     List<UUID> findIdsByRepositoryIdAndBranch(@Param("repositoryId") UUID repositoryId, @Param("branch") String branch);
 }

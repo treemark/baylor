@@ -374,5 +374,12 @@ every commit, so `FileIndexer`'s `(project_id, path)` lookup always missed and e
 | `static-analysis/src/main/java/com/baylor/code/analysis/index/IndexingService.java` | 2026-12-29 | `resolveIndexSource` reuses branch tip |
 | `static-analysis/README.md` | 2026-12-29 | Document mutable branch-tip |
 
+## Snapshot-per-commit default (2026-12-30)
+
+The mutable branch-tip behavior described in the sections above is no longer the default. The
+default now keeps one snapshot per commit (a new commit creates a fresh snapshot and leaves prior
+ones intact); the old behavior is behind `--update-branch-tip`. See
+`dev-log/static-code-analysis/snapshot-per-commit.md`.
+
 
 
